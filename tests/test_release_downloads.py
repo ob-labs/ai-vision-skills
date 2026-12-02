@@ -46,15 +46,18 @@ def cli_archive(platform, version):
 
 def published(tag, *platforms, draft=False, unpublished=False, wrong_version=False,
               invalid_manifest=None, missing=(), bad_checksum=False):
-    is_daily = '-daily.' in tag
     version = tag.removeprefix('v')
+    _, separator, prerelease = version.partition('-')
+    channel = 'rc' if separator else 'stable'
+    if prerelease.startswith('daily.'):
+        channel = 'daily'
     assets = {}
     for platform in platforms:
         suffix = 'zip' if platform == 'windows-x64' else 'tar.gz'
         assets[f'aiv-{platform}.{suffix}'] = cli_archive(platform, '9.9.9' if wrong_version else version)
     manifest = {'source_repository': REPOSITORY, 'source_sha': 'a' * 40,
                 'build_id': '44371617206.1', 'release_tag': tag, 'product_version': version,
-                'channel': 'daily' if is_daily else 'stable',
+                'channel': channel,
                 'images': {key: f'ghcr.io/{REPOSITORY}/{role}@sha256:' + 'b' * 64 for key, role in ROLES.items()}}
     manifest.update(invalid_manifest or {})
     assets.update({'release-manifest.json': json.dumps(manifest).encode(),
@@ -64,7 +67,7 @@ def published(tag, *platforms, draft=False, unpublished=False, wrong_version=Fal
         assets.pop(name)
     assets['SHA256SUMS'] = ''.join(f"{'0' * 64 if bad_checksum else digest(data)}  {name}\n"
                                   for name, data in assets.items()).encode()
-    return ({'id': tag, 'tag_name': tag, 'draft': draft, 'prerelease': is_daily or '-rc.' in tag,
+    return ({'id': tag, 'tag_name': tag, 'draft': draft, 'prerelease': channel != 'stable',
              'published_at': None if unpublished else '2026-11-19T00:00:00Z',
              'assets': [{'id': name, 'name': name, 'state': 'uploaded', 'size': len(data),
                          'digest': 'sha256:' + digest(data)} for name, data in assets.items()]}, assets)
@@ -216,7 +219,32 @@ class PublicDownloadTests(unittest.TestCase):
                 self.assertEqual(binary, ORIGINAL)
                 self.assertEqual(urls, [f'https://api.github.com/repos/{REPOSITORY}/releases?per_page=100&page=1'])
 
-    def test_aliases_rc_and_retired_repositories_are_rejected(self):
+    def test_exact_formal_prereleases_install_without_switching_channels(self):
+        for tag in ('v0.6.2-rc.0', 'v0.6.2-beta.2', 'v0.6.2-preview-2.1'):
+            with self.subTest(tag=tag):
+                result, binary, urls = self.run_recipe([published(tag, 'linux-x64')], tag=tag, mode='--install')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(tag[1:].encode(), binary)
+                self.assertIn('/tags/' + tag, urls[0])
+        result, binary, _ = self.run_recipe([], channel='rc')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(binary, ORIGINAL)
+        for tag in ('v0.6.2-dev.20261202.10', 'v0.6.2-daily-broken'):
+            result, binary, _ = self.run_recipe([published(tag, 'linux-x64')], tag=tag, channel='rc')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(binary, ORIGINAL)
+
+    def test_rc_tag_requires_prerelease_metadata_and_matching_manifest(self):
+        tag = 'v0.6.2-rc.1'
+        metadata, assets = published(tag, 'linux-x64')
+        metadata['prerelease'] = False
+        mismatched_manifest = published(tag, 'linux-x64', invalid_manifest={'channel': 'daily'})
+        for release in ((metadata, assets), mismatched_manifest):
+            result, binary, _ = self.run_recipe([release], tag=tag, mode='--install')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(binary, ORIGINAL)
+
+    def test_aliases_missing_tags_and_retired_repositories_are_rejected(self):
         for tag in ('', 'daily', 'v0.6.0-rc.1', 'delivery-v0.1.0-daily.20261108', '*'):
             with self.subTest(tag=tag):
                 result, binary, urls = self.run_recipe([published(STABLE, 'linux-x64')], tag=tag, mode='--install')
@@ -249,6 +277,10 @@ class PublicDownloadTests(unittest.TestCase):
         result, binary, _ = self.run_recipe([release], mode='--install', tag=STABLE, powershell=powershell)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(STABLE[1:].encode(), binary)
+        rc = 'v0.6.2-rc.0'
+        result, binary, _ = self.run_recipe([published(rc, 'windows-x64')], mode='--install', tag=rc, powershell=powershell)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(rc[1:].encode(), binary)
         result, binary, _ = self.run_recipe([release], mode='--install', tag=STABLE, powershell=powershell,
                                              changed_download='aiv-windows-x64.zip')
         self.assertNotEqual(result.returncode, 0)

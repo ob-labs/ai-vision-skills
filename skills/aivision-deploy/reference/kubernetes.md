@@ -108,9 +108,9 @@ validated image references, following [source build identity and verification](p
 Keep the same Kubernetes configuration boundaries below; no published release
 manifest is required for that local validation.
 
-For published builds, choose Release or Daily using the [shared channel flow](../SKILL.md#choose-release-or-daily)
+For published builds, choose the stable release, exact RC or Daily using the [shared channel flow](../SKILL.md#choose-a-release-channel)
 and download the [matching CLI and verified manifest](prerequisites.md#resolve-the-version-and-download-matching-assets).
-For the chosen stable Release or versioned Daily, verify the service images
+For the selected tag, verify the service images
 against the platforms of the nodes that will run the workloads. Preserve the
 cluster context and namespace. Use the release's CE vars for the fixed
 Kubernetes path.
@@ -181,9 +181,11 @@ aiv logs --target kubernetes --context kind-aivision --namespace aivision -n 80 
 ```
 
 After [registration or login](operations.md#register-or-sign-in), use
-**Help → About** or `/about` to compare frontend and backend identity with the
+**Help → Versions and updates** or `/about` to compare frontend and backend identity with the
 selected manifest or the recorded source-build metadata. A Daily displays its
-full derived version. Update checks reference the latest stable Release.
+full derived version. On versions with channel history, Daily checks for newer
+Daily builds. RC follows its release line through the matching stable release.
+Older pages may show only the latest stable release.
 
 When the cast prints `Deployment ready.`, open the **Web** address it reports —
 `http://127.0.0.1:5174` on the local host.

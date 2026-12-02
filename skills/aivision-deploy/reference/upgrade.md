@@ -35,10 +35,8 @@ An inspection-only request does not authorize upgrade or container removal.
    Compose uses its exact `--compose-file` and `--compose-env-file`, without
    mixing namespace/workdir/vars flags. Never convert an existing Docker target
    to Compose as part of an ordinary version upgrade.
-   Keep `aiv` in its permanent installation directory and complete
-   [durable PATH and fresh-shell verification](prerequisites.md#finish-durable-path-setup)
-   for the selected CLI. Reuse existing startup setup when it works; a wrapper
-   or binary under a task's `tools/` is not the user's normal lifecycle entry.
+   Record the permanent CLI path and whether a package manager owns it. Keep
+   the original executable available during preparation and verification.
 2. Privately preserve the original vars/env, state, image identities, persistent
    mounts, organization and fixed `AIVISION_NATIVE_TRACE_HISTORY_START`. Record
    a retained SQL/Trace/Session sample before changing the deployment. Prepare
@@ -61,21 +59,33 @@ An inspection-only request does not authorize upgrade or container removal.
    image pins and manifest before `cast`. Use the runtime mode required by
    the target CLI and images. Preserve passwords, tokens,
    datastore/backend, managed/external choice, ports, addresses, namespace,
-   state, and fixed history start. Edit the original private vars file and pass
-   one `--vars-file`. External databases keep their existing connection/image
-   policy. Existing standalone Compose on a compatible ordinary source CLI
-   keeps its original file, env, and matching maintained assets.
-5. Run the matching CLI's ordinary `cast` with the original selectors and one
-   merged private configuration. For example, an existing default Docker stack:
+   state, and fixed history start. If `aiv release prepare --help` lists
+   `--base-vars`, run `aiv release prepare --version "$AIV_RELEASE_TAG" --database ce`
+   (use `seekdb` for that datastore). If the installation used a private vars
+   file, append `--base-vars "/path/to/original.vars.yaml"`. Pass the resulting
+   `upgrade.vars.yaml` to the staged target CLI. A direct cast that used
+   saved state can use the generated six-key overlay with the original
+   workdir and namespace. With older CLIs, copy the verified six release
+   values into a private copy of the original vars or a six-key overlay for
+   saved state. Use a single `--vars-file`. External databases keep their
+   existing connection and image policy. Existing standalone Compose on a
+   compatible ordinary source CLI keeps its original file, env, and assets.
+5. Use the staged target CLI for the first `gauge`, `cast` and `status`.
+   For a prepared kit, set `AIV_RELEASE_DIR` to its absolute path. This example
+   uses an existing default Docker stack:
 
    ```sh
-   aiv cast --namespace demo --workdir /srv/demo/work \
-     --vars-file /srv/demo/aivision.vars.yaml --var IMAGE_PULL=always
-   aiv status --namespace demo --workdir /srv/demo/work
+   target_cli="$AIV_RELEASE_DIR/aiv"
+   upgrade_vars="$AIV_RELEASE_DIR/upgrade.vars.yaml"
+   "$target_cli" gauge --namespace demo --workdir /srv/demo/work --vars-file "$upgrade_vars" &&
+   "$target_cli" cast --namespace demo --workdir /srv/demo/work \
+     --vars-file "$upgrade_vars" --var IMAGE_PULL=always &&
+   "$target_cli" status --namespace demo --workdir /srv/demo/work
    ```
 
-   Substitute the discovered selectors, including any original `--file`.
-   CLI-managed Compose keeps `--target compose` on both commands. With ordinary
+   For a manual merge, use the absolute paths to the verified CLI and merged
+   vars file. Substitute the original selectors, including any `--file`.
+   CLI-managed Compose keeps `--target compose` on all three commands. With ordinary
    source CLI builds only, existing-file Compose follows the
    [exact file/env command](docker.md#product-compose-source-version).
    Cached local images use the previously selected pull policy. Do not start
@@ -160,6 +170,15 @@ and remaining limitations. The agent can handle the known operator steps; this
 does not change the CLI's stop gates or guarantee zero downtime. If schema
 migration has run, selecting old images is not rollback: restore the matching
 database/metastore/configuration/image set. Do not perform automatic rollback.
+
+For a manually installed regular executable, use the staged kit's
+`sh "$AIV_RELEASE_DIR/install-prepared-cli.sh" "$AIV_CLI_PATH"` when present.
+Set the variables to the prepared directory and the absolute permanent path.
+Record the old binary backup printed by the helper. Open a new terminal and
+run the same helper with `--check` before the path to verify resolution and
+version. For a package-managed installation, use its manager to install the
+exact target version. Older kits and package-managed installs use the
+[durable PATH and fresh-shell checks](prerequisites.md#finish-durable-path-setup).
 
 Hand back the permanent CLI path and the actual deployment directory, plus the
 selector-rich `aiv status`, `aiv logs`, upgrade `cast`, supported `redeploy`, and

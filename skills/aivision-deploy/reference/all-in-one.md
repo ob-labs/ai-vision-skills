@@ -22,7 +22,7 @@ for your host. In an empty directory, set `release_tag` to the exact tag.
 Use `curl` and `sha256sum` to download and verify the official installer
 from that Release. Public downloads work without GitHub sign-in.
 If a compatible Daily is unavailable, use a trusted local bundle, a compatible
-[distributed release](../SKILL.md#choose-release-or-daily), or an existing
+[distributed release](../SKILL.md#choose-a-release-channel), or an existing
 instance.
 
 ```sh

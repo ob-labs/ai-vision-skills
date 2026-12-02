@@ -29,10 +29,11 @@ and [PowerShell helper](../scripts/install-cli.ps1) share a
 These helpers read the public Releases over HTTPS.
 
 Without overrides, discovery selects the highest compatible stable version.
-For a preview, explicitly select `AIV_CHANNEL=daily`. An exact `AIV_TAG` pins a
-versioned tag such as `vX.Y.Z` (Stable) or
-`vX.Y.Z-daily.YYYYMMDD[.N]` (Daily). If you set only the exact tag, the helper
-infers the channel. Rolling aliases are excluded.
+For a Daily preview, select `AIV_CHANNEL=daily`. To use a specific release,
+set `AIV_TAG` to its full published tag. For example, `vX.Y.Z` selects Stable,
+`vX.Y.Z-daily.YYYYMMDD[.N]` selects Daily and `vX.Y.Z-rc.N` or
+`vX.Y.Z-beta.N` selects a formal prerelease. The helper infers the channel
+from the tag. RC requires an exact tag. Rolling aliases are excluded.
 
 The helper checks the exact Release and verifies its manifest and checksums.
 Review the resolved repository, tag, product version, platform, and archive.

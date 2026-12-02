@@ -140,7 +140,7 @@ cannot start needs its actual platform/runtime error resolved.
 
 ## Resolve the version and download matching assets
 
-Use the [channel choice](../SKILL.md#choose-release-or-daily) and record the
+Use the [channel choice](../SKILL.md#choose-a-release-channel) and record the
 Linux deployment platform separately from the CLI and Agent client platforms.
 Read the Docker daemon architecture with
 `docker version --format '{{.Server.Os}}/{{.Server.Arch}}'`. For Kubernetes,
@@ -150,6 +150,7 @@ check the nodes that can run the workloads in the selected context.
 | --- | --- |
 | Release (default) | Start with the [latest stable Release](https://github.com/antgroup/ai-vision/releases/latest) and use its exact `vX.Y.Z` tag. |
 | Daily | Find a compatible published `vX.Y.Z-daily.YYYYMMDD[.N]` prerelease in [AI Vision Releases](https://github.com/antgroup/ai-vision/releases). The [Daily pointer](https://github.com/antgroup/ai-vision/releases/tag/daily) can identify a versioned release. |
+| RC | Set `AIV_TAG` to the exact published formal prerelease, such as `vX.Y.Z-rc.N`. Confirm that the versioned Release is a prerelease and its manifest identifies channel `rc`. |
 | Explicit version or retry | Inspect the exact official tag or reuse the recorded selection. Resolve a missing asset, unavailable publication or unsupported target before deployment. |
 
 Use [bundled CLI discovery](install-cli.md#discover-a-published-cli) to check the
@@ -332,7 +333,7 @@ decoded metadata as non-secret build evidence. The generator records the actual
 HEAD and dirty state; do not label a dirty local build as stable, RC or Daily.
 Direct Docker builds without metadata report unknown identity.
 
-After deployment, compare `/api/v1/version` and **Help → About** (`/about`) with
+After deployment, compare `/api/v1/version` and **Help → Versions and updates** (`/about`, labeled **About** in older builds) with
 that evidence. Native backend images provide build info at
 `/etc/aivision/build-info.json`; Python-based source images may use
 `/app/aivision_backend/build-info.json`. Check gateway and diagnosis build info at
