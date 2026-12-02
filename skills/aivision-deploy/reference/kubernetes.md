@@ -197,7 +197,7 @@ and verify an identifiable new record if connecting a real Agent.
 The current Kubernetes path has no Docker-style `destroy`/`redeploy` and no
 external OceanBase support. Repeated casts may interrupt service; failures retain
 resources without automatic rollback. Keep the [consistent restore set](operations.md#backup-and-rollback)
-before an update.
+before an update. From the original CLI home, verify the saved record for the cluster UID and namespace against the live Web endpoint, Ingress TLS settings, datastore and bound PVCs. If the record is missing or disagrees with the live deployment, recover the effective settings before casting.
 
 Report Kubernetes checks separately from Docker. Schema validation and simulated
 lifecycle tests do not prove a live cluster install, admission behavior or retained

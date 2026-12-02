@@ -162,8 +162,8 @@ select seekdb because the machine has fewer resources.
 - If the user asks for the default or delegates the choice, use OceanBase CE.
 - If the user already chose CE, seekdb, the lightweight option, or an existing
   database, honor that choice without asking again.
-- For retries, upgrades or an existing deployment, read its original vars file
-  and saved deployment state first and preserve the backend. Do not present a
+- For retries, upgrades or an existing deployment, verify the saved deployment state
+  against the running instance and preserve its effective database settings. Do not present a
   fresh choice or switch an existing namespace; changing backend requires a
   new deployment and explicit data migration.
 
@@ -186,7 +186,7 @@ UTC timestamp covering **all retained traces**. Set it before accepting telemetr
 | Datastore state | History start |
 |---|---|
 | Confirmed empty, with no reused volumes or restored telemetry | Generate the current UTC day's start once, using the preparation below. |
-| Existing deployment | Reuse its original vars file or the saved value shown by `aiv status --namespace <name>`. |
+| Existing deployment | Verify the effective saved history start against retained traces. An older vars file is a reference for comparison. |
 | Retained data, but no configured start | Inspect the earliest retained trace timestamp or ask the operator for a confirmed bound; use that timestamp or an earlier bound. Do not substitute today's date. |
 
 For **confirmed empty storage only**, run this once in a new deployment directory:

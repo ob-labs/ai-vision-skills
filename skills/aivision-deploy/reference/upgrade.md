@@ -53,43 +53,31 @@ An inspection-only request does not authorize upgrade or container removal.
    release. Reuse the resolved version for retries.
    Preserve the old restore set before installing the target CLI or changing
    deployment configuration. Keep historical release files you need to recover.
-4. Merge the five released service digests and embedded release manifest into
-   the original configuration. Reconcile legacy/canonical image aliases,
-   `AIV_VAR_*` and existing `--var` image overrides. Confirm the effective
-   image pins and manifest before `cast`. Use the runtime mode required by
-   the target CLI and images. Preserve passwords, tokens,
-   datastore/backend, managed/external choice, ports, addresses, namespace,
-   state, and fixed history start. If `aiv release prepare --help` lists
-   `--base-vars`, run `aiv release prepare --version "$AIV_RELEASE_TAG" --database ce`
-   (use `seekdb` for that datastore). If the installation used a private vars
-   file, append `--base-vars "/path/to/original.vars.yaml"`. Pass the resulting
-   `upgrade.vars.yaml` to the staged target CLI. A direct cast that used
-   saved state can use the generated six-key overlay with the original
-   workdir and namespace. With older CLIs, copy the verified six release
-   values into a private copy of the original vars or a six-key overlay for
-   saved state. Use a single `--vars-file`. External databases keep their
-   existing connection and image policy. Existing standalone Compose on a
-   compatible ordinary source CLI keeps its original file, env, and assets.
-5. Use the staged target CLI for the first `gauge`, `cast` and `status`.
-   For a prepared kit, set `AIV_RELEASE_DIR` to its absolute path. This example
-   uses an existing default Docker stack:
-
-   ```sh
-   target_cli="$AIV_RELEASE_DIR/aiv"
-   upgrade_vars="$AIV_RELEASE_DIR/upgrade.vars.yaml"
-   "$target_cli" gauge --namespace demo --workdir /srv/demo/work --vars-file "$upgrade_vars" &&
-   "$target_cli" cast --namespace demo --workdir /srv/demo/work \
-     --vars-file "$upgrade_vars" --var IMAGE_PULL=always &&
-   "$target_cli" status --namespace demo --workdir /srv/demo/work
-   ```
-
-   For a manual merge, use the absolute paths to the verified CLI and merged
-   vars file. Substitute the original selectors, including any `--file`.
-   CLI-managed Compose keeps `--target compose` on all three commands. With ordinary
-   source CLI builds only, existing-file Compose follows the
-   [exact file/env command](docker.md#product-compose-source-version).
-   Cached local images use the previously selected pull policy. Do not start
-   overlapping lifecycle commands or blindly retry a failed stop.
+4. Prepare only the five service image digests and the published manifest. For a CLI
+   with `release prepare`, run `aiv release prepare --version "$AIV_RELEASE_TAG" --database ce`
+   (use `seekdb` for that datastore). With the reviewed CLI, `upgrade.vars.yaml`
+   contains exactly those six release overrides. An optional `--base-vars FILE`
+   preserves a private reference copy for comparison. Leave it out of the cast.
+   On an older CLI, verify the same fixed-tag manifest, hashes and service images,
+   then build a separate six-key overlay. Inspect the keys before use. Applying
+   an old private file can roll back a password rotation, port change or removed setting.
+   Check higher-priority environment and CLI overrides privately. Preserve the
+   effective datastore, credentials, ports, volumes and trace history bound.
+5. Match the original saved deployment to the running installation before `gauge`
+   or `cast`. For Docker, check the saved namespace/workdir, container ownership,
+   database storage and SigNoz metastore mounts. For CLI-managed Compose, also
+   match the Compose project and its persistent mounts. Explicitly select the
+   original blueprint. A blank `--file` can select a blueprint from the working
+   directory. Run the builtin blueprint from an empty directory with absolute paths.
+   Stop if the saved settings or the live resource identity cannot be established.
+   For Kubernetes, use the original CLI home and cluster context. Match the saved
+   settings to the live namespace, public endpoint, ingress/TLS, database and
+   bound PVCs. A successful `status` with a fresh CLI home can still use defaults.
+6. Use the staged CLI and the same verified selectors for `status`, `gauge`, `cast`
+   and the subsequent `status`. Supply the six-key overlay for `gauge` and `cast`.
+   The product's [version page and upgrade guide](https://github.com/antgroup/ai-vision/blob/develop/docs/version-info.md#upgrade-an-existing-installation)
+   provide the copyable commands for each supported method. For standalone source
+   Compose retain the [existing file and environment](docker.md#product-compose-source-version).
 
 ## Known stopped legacy SigNoz recovery
 
@@ -158,8 +146,9 @@ further mutation. A broad confirmation cannot replace the missing evidence.
 Use the Skill's [verification](../SKILL.md#verify-docker--never-report-success-without-this)
 with the original selectors. Require every enabled service healthy and inspect
 restarts/OOM, actual image identities and organization/mount bindings. Compare
-About's installed release and observed frontend/backend builds with their
-expected manifest entries; reused component builds may have older source SHAs.
+the release source SHA, build ID, channel, product version and frontend/backend
+component identities against the independently downloaded and verified target manifest.
+Reused component builds may have older source SHAs.
 Verify retained SQL data and old Trace/Session samples plus newly ingested and
 authenticated read-back telemetry. Preserve the original credentials and history
 bound. Readiness or a version label alone does not establish retained-data safety.

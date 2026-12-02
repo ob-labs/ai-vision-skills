@@ -288,18 +288,13 @@ resets or an older binary earlier in PATH before deployment completion.
 
 For an existing Docker/Compose upgrade, first preserve the old configuration and
 restore set using the [upgrade workflow](upgrade.md#prepare-and-run-the-upgrade).
-For CLI-managed Docker or Compose, merge the verified vars entries into the
-original private `aivision.vars.yaml`, updating existing keys rather than
-appending duplicates. Reconcile legacy/canonical image aliases and higher-priority
-`AIV_VAR_*` / `--var` image overrides as described in the upgrade workflow. Check
-the effective five image pins and manifest against the selected base or verified
-preview configuration before `cast`.
-Keep its password, history start, datastore choice, ports, addresses and custom
-selectors. For an external database, retain `OB_MANAGED: "false"`, connection
-settings and its existing database image policy. The downloaded database image
-is for the bundled datastore. The CLI accepts **one** `--vars-file`; passing it
-twice does not combine configurations. Keep the merged file outside source
-control with mode `600`.
+For CLI-managed Docker or Compose, check the saved configuration against the live
+installation and supply a separate overlay containing only the five service digests
+and the target manifest. Later casts may have rotated credentials or changed ports
+since a private vars file was written. Compare that file privately. Keep effective
+database settings, volumes and history start from the verified deployment state.
+Reconcile higher-priority `AIV_VAR_*` or `--var` image overrides. Use one
+`--vars-file` pointing to the six-key overlay and retain it privately with mode `600`.
 
 A failed download or verification is a blocker for using that asset. The
 temporary directory is not the deployment directory; retain the verified
