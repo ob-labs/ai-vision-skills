@@ -7,8 +7,17 @@ $repository = 'antgroup/ai-vision'
 if ($env:AIV_REPOSITORY -and $env:AIV_REPOSITORY -cne $repository) { throw 'Product releases belong to antgroup/ai-vision.' }
 $tag = [string] $env:AIV_TAG
 if ($tag -and $tag -cnotmatch '^v[0-9][A-Za-z0-9.-]*$') { throw 'Set AIV_TAG to an exact versioned product tag.' }
-$channel = if ($env:AIV_CHANNEL) { $env:AIV_CHANNEL } elseif ($tag -clike '*-daily.*') { 'daily' } else { 'stable' }
-if ($channel -cnotin @('daily', 'stable')) { throw 'Select AIV_CHANNEL=daily or AIV_CHANNEL=stable.' }
+$channel = if ($env:AIV_CHANNEL) {
+    $env:AIV_CHANNEL
+} elseif ($tag -cmatch '^v[0-9.]+-daily\.') {
+    'daily'
+} elseif ($tag.Contains('-')) {
+    'rc'
+} else {
+    'stable'
+}
+if ($channel -cnotin @('daily', 'stable', 'rc')) { throw 'Select stable, daily, or a fixed rc tag.' }
+if ($channel -ceq 'rc' -and -not $tag) { throw 'Set AIV_TAG to the exact RC version.' }
 if ($Mode -eq 'Install' -and -not $tag) { throw 'Resolve a compatible release, then set AIV_TAG to its exact tag before installing.' }
 $curl = Get-Command curl.exe -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue
 if (-not $curl) { $curl = Get-Command curl -CommandType Application -TotalCount 1 }
@@ -66,7 +75,7 @@ try {
     Get-PublicFile "$api/tags/$($selected.tag)" $pagePath
     $release = Get-Content -Raw -LiteralPath $pagePath | ConvertFrom-Json
     if ($release.id -ne $selected.release_id -or $release.tag_name -cne $selected.tag -or $release.draft -or -not $release.published_at -or
-        $release.prerelease -ne ($selected.profile -eq 'daily')) { throw 'The exact release changed during discovery.' }
+        $release.prerelease -ne ($selected.profile -ne 'stable')) { throw 'The exact release changed during discovery.' }
     foreach ($asset in $selected.assets.PSObject.Properties.Value) {
         $current = @($release.assets | Where-Object { $_.name -ceq $asset.name })
         if ($current.Count -ne 1 -or $current[0].id -ne $asset.id -or $current[0].size -ne $asset.size -or

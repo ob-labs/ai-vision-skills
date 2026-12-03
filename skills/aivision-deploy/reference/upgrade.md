@@ -35,10 +35,8 @@ An inspection-only request does not authorize upgrade or container removal.
    Compose uses its exact `--compose-file` and `--compose-env-file`, without
    mixing namespace/workdir/vars flags. Never convert an existing Docker target
    to Compose as part of an ordinary version upgrade.
-   Keep `aiv` in its permanent installation directory and complete
-   [durable PATH and fresh-shell verification](prerequisites.md#finish-durable-path-setup)
-   for the selected CLI. Reuse existing startup setup when it works; a wrapper
-   or binary under a task's `tools/` is not the user's normal lifecycle entry.
+   Record the permanent CLI path and whether a package manager owns it. Keep
+   the original executable available during preparation and verification.
 2. Privately preserve the original vars/env, state, image identities, persistent
    mounts, organization and fixed `AIVISION_NATIVE_TRACE_HISTORY_START`. Record
    a retained SQL/Trace/Session sample before changing the deployment. Prepare
@@ -55,31 +53,61 @@ An inspection-only request does not authorize upgrade or container removal.
    release. Reuse the resolved version for retries.
    Preserve the old restore set before installing the target CLI or changing
    deployment configuration. Keep historical release files you need to recover.
-4. Merge the five released service digests and embedded release manifest into
-   the original configuration. Reconcile legacy/canonical image aliases,
-   `AIV_VAR_*` and existing `--var` image overrides. Confirm the effective
-   image pins and manifest before `cast`. Use the runtime mode required by
-   the target CLI and images. Preserve passwords, tokens,
-   datastore/backend, managed/external choice, ports, addresses, namespace,
-   state, and fixed history start. Edit the original private vars file and pass
-   one `--vars-file`. External databases keep their existing connection/image
-   policy. Existing standalone Compose on a compatible ordinary source CLI
-   keeps its original file, env, and matching maintained assets.
-5. Run the matching CLI's ordinary `cast` with the original selectors and one
-   merged private configuration. For example, an existing default Docker stack:
+4. Prepare only the five service image digests and the published manifest. For a CLI
+   with `release prepare`, run `aiv release prepare --version "$AIV_RELEASE_TAG" --database ce`
+   (use `seekdb` for that datastore). With the reviewed CLI, `upgrade.vars.yaml`
+   contains exactly those six release overrides. An optional `--base-vars FILE`
+   preserves a private reference copy for comparison. Leave it out of the cast.
+   On an older CLI, verify the same fixed-tag manifest, hashes and service images,
+   then build a separate six-key overlay. Inspect the keys before use. Applying
+   an old private file can roll back a password rotation, port change or removed setting.
+   Check higher-priority environment and CLI overrides privately. Preserve the
+   effective datastore, credentials, ports, volumes and trace history bound.
+5. Use the preflight in **Help → Versions and updates → Manual steps** for
+   the selected version and original deployment. On Docker or CLI-managed
+   Compose, match the namespace, workdir, running container ownership and
+   Compose project. Render the original blueprint with the staged CLI, original
+   selectors and final overrides. For the built-in blueprint, run from an empty
+   directory with absolute paths. Compare the writable SigNoz metastore and the
+   physical database volumes at each data destination to the running containers.
+   On the deployment host compare the rendered SigNoz telemetry-store provider
+   and connection to the running data backend, including any active overrides.
+   Compare the effective application and diagnosis database connections,
+   including their schemas and credentials. Match each service's network and
+   published host bindings so existing Web, API and ingestion endpoints stay
+   reachable.
+   Stop on a difference or an unverifiable configuration. Keep connection
+   strings and credentials private.
 
-   ```sh
-   aiv cast --namespace demo --workdir /srv/demo/work \
-     --vars-file /srv/demo/aivision.vars.yaml --var IMAGE_PULL=always
-   aiv status --namespace demo --workdir /srv/demo/work
-   ```
+   **Managed CE or seekdb:** Inspect the running database container's image ID.
+   Resolve a single immutable digest in its original repository and verify that
+   inspecting this digest yields that same image ID on the target platform.
+   Add `--var "OB_IMAGE=$db_pin"` to **both** `gauge` and `cast`, where
+   `db_pin` is the verified `repository@sha256:…` value. Check the resulting
+   database service and, for seekdb, the initializer in the render. This also
+   applies with `IMAGE_PULL=always` and the six legacy `--var` release values.
+   A floating tag can move between inspecting the container and pulling the
+   image. Stop before either command if the digest, render or storage cannot
+   be verified. An external database has no local image to override.
 
-   Substitute the discovered selectors, including any original `--file`.
-   CLI-managed Compose keeps `--target compose` on both commands. With ordinary
-   source CLI builds only, existing-file Compose follows the
-   [exact file/env command](docker.md#product-compose-source-version).
-   Cached local images use the previously selected pull policy. Do not start
-   overlapping lifecycle commands or blindly retry a failed stop.
+   For Kubernetes, use the original CLI home and cluster context. Match the saved
+   settings to the live namespace, public endpoint, ingress/TLS, database image
+   and the writable claim mounted by SigNoz at `/var/lib/signoz`. Check the
+   effective database settings in the backend and diagnosis Deployments against
+   the target. For managed Ingress, check the controller Deployment image and
+   both NodePorts. Privately compare the live SigNoz connection with the
+   Secret the target CLI will generate. Follow the installation's original
+   procedure if its trace store was redirected or a check cannot be completed.
+6. Run the staged CLI with the original selectors. Use the same verified
+   release overrides and, for a managed Docker or Compose database, the same
+   database image pin for `gauge` and `cast`. Run the page's complete preflight
+   and lifecycle block so both commands use the inputs verified before
+   confirmation. For a custom Docker blueprint, keep the printed read-only
+   copy with the deployment records. CLI-managed Compose retains its own
+   deployment bundle. Check `status` before and after.
+   The [product upgrade guide](https://github.com/antgroup/ai-vision/blob/develop/docs/version-info.md#upgrade-an-existing-installation)
+   links the procedure to the version page. For standalone source Compose,
+   retain the [existing file and environment](docker.md#product-compose-source-version).
 
 ## Known stopped legacy SigNoz recovery
 
@@ -148,8 +176,9 @@ further mutation. A broad confirmation cannot replace the missing evidence.
 Use the Skill's [verification](../SKILL.md#verify-docker--never-report-success-without-this)
 with the original selectors. Require every enabled service healthy and inspect
 restarts/OOM, actual image identities and organization/mount bindings. Compare
-About's installed release and observed frontend/backend builds with their
-expected manifest entries; reused component builds may have older source SHAs.
+the release source SHA, build ID, channel, product version and frontend/backend
+component identities against the independently downloaded and verified target manifest.
+Reused component builds may have older source SHAs.
 Verify retained SQL data and old Trace/Session samples plus newly ingested and
 authenticated read-back telemetry. Preserve the original credentials and history
 bound. Readiness or a version label alone does not establish retained-data safety.
@@ -160,6 +189,17 @@ and remaining limitations. The agent can handle the known operator steps; this
 does not change the CLI's stop gates or guarantee zero downtime. If schema
 migration has run, selecting old images is not rollback: restore the matching
 database/metastore/configuration/image set. Do not perform automatic rollback.
+
+For a manually installed regular executable, use the staged kit's
+`sh "$AIV_RELEASE_DIR/install-prepared-cli.sh" "$AIV_CLI_PATH"` when present.
+Set the variables to the prepared directory and the absolute permanent path.
+Before replacing a standalone CLI, confirm its directory entry wins on PATH,
+even when two names are hard links to the same old executable. Record the
+backup and verify that the resolved command reports the new version. Open a
+new terminal and run the same helper with `--check` before the path to verify
+resolution and version. For a package-managed installation, use its manager to install the
+exact target version. Older kits and package-managed installs use the
+[durable PATH and fresh-shell checks](prerequisites.md#finish-durable-path-setup).
 
 Hand back the permanent CLI path and the actual deployment directory, plus the
 selector-rich `aiv status`, `aiv logs`, upgrade `cast`, supported `redeploy`, and

@@ -12,9 +12,17 @@ repository=antgroup/ai-vision
 requested_tag=${AIV_TAG:-}
 case "$requested_tag" in ''|v[0-9]*) ;; *) die 'Set AIV_TAG to an exact versioned product tag.' ;; esac
 case "$requested_tag" in *[!A-Za-z0-9.-]*) die 'Set AIV_TAG to an exact versioned product tag.' ;; esac
-case "$requested_tag" in *-daily.*) default_channel=daily ;; *) default_channel=stable ;; esac
+case "${requested_tag#*-}" in
+    "$requested_tag") default_channel=stable ;;
+    daily.*) default_channel=daily ;;
+    *) default_channel=rc ;;
+esac
 channel=${AIV_CHANNEL:-$default_channel}
-case "$channel" in daily|stable) ;; *) die 'Select AIV_CHANNEL=daily or AIV_CHANNEL=stable.' ;; esac
+case "$channel" in
+    daily|stable) ;;
+    rc) [ -n "$requested_tag" ] || die 'Set AIV_TAG to the exact RC version.' ;;
+    *) die 'Select stable, daily, or a fixed rc tag.' ;;
+esac
 [ "$mode" != --install ] || [ -n "$requested_tag" ] || die 'Resolve a compatible release, then set AIV_TAG to its exact tag before installing.'
 case "$(uname -s)" in Linux) os=linux ;; Darwin) os=darwin ;; *) die 'Use the native Windows PowerShell instructions on Windows.' ;; esac
 case "$(uname -m)" in
@@ -60,7 +68,7 @@ request "$api/tags/$tag" -o "$tmp/selected.json"
 jq -e --argjson expected "$selection" '
     def identity: [.name, .id, .size, .digest, .state];
     .tag_name == $expected.tag and .id == $expected.release_id and .draft == false
-    and .prerelease == ($expected.profile == "daily") and (.published_at | type == "string" and length > 0)
+    and .prerelease == ($expected.profile != "stable") and (.published_at | type == "string" and length > 0)
     and (.assets as $assets | all($expected.assets[];
         . as $asset | [$assets[] | select(.name == $asset.name) | identity] == [$asset | identity]))
 ' "$tmp/selected.json" >/dev/null || die 'The exact release or its assets changed during discovery. Resolve it again.'

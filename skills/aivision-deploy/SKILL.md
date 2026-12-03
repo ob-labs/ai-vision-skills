@@ -25,17 +25,27 @@ cover distributed deployments.
 
 ## Upgrade an existing installation
 
+For instructions copied from **Help → Versions and updates**, keep the exact release tag and
+inspect the original installation before choosing commands. An RC tag such as
+`vX.Y.Z-rc.N` selects that published candidate. Verify its manifest, checksums
+and platform assets at the versioned Release. When the installation method is
+unknown, identify its container or cluster, persistent storage and original
+lifecycle selectors first. A personal installation can trial a different tag
+on a separate volume. Keep the existing instance available for its history.
+
 For a distributed upgrade, use the [existing-installation workflow](reference/upgrade.md)
 before the new-install steps below. Let the matching `aiv` CLI perform the
 lifecycle. Preserve the original target, namespace, state, datastore, credentials
-and history bound; resolve one published product version for all five images.
+and history bound. Select one published product version for all five service
+images. For a managed Docker or Compose database, separately pin the running
+database image by digest for both `gauge` and `cast`.
 Continue routine preparation, upgrade and verification under the user's existing
 authorization, without repeating choices they already made. The reference also
 covers the narrowly verified stopped legacy data-backend recovery and the
 conditions that require stopping for specific missing information. It does not
 make upgrades zero-downtime or replace a database backup.
 
-## Choose Release or Daily
+## Choose a release channel
 
 For an explicitly requested source deployment or local validation, use that
 checkout and matching images instead of selecting a published channel. Follow
@@ -44,7 +54,8 @@ local evidence does not establish a published Release or Daily.
 
 For a new deployment with no version preference, offer **Release** (the default,
 latest published stable version) or **Daily** (latest published Daily build).
-Honor an explicit version or channel without asking again.
+For an RC, use the exact published tag supplied by the user or the version
+page, such as `vX.Y.Z-rc.N`. Honor an explicit version or channel.
 If the user delegates the choice, use Release. For an existing deployment,
 inspect its saved configuration and actual version first; retries keep that
 combination, and upgrades use the channel or version the user requested.
@@ -52,6 +63,8 @@ combination, and upgrades use the channel or version the user requested.
 Resolve a **published versioned Release** in `antgroup/ai-vision` before
 installing. For Release, use the latest compatible stable `vX.Y.Z` Release.
 For Daily, use a compatible versioned `vX.Y.Z-daily.YYYYMMDD[.N]` prerelease.
+For a formal prerelease, resolve the exact tag with `AIV_TAG` and verify that
+the release manifest identifies the `rc` channel.
 A rolling pointer can help discovery; install using the exact versioned tag.
 Verify the matching CLI, datastore vars file and manifest. The deployment host
 and Agent clients can use different platforms. Follow
@@ -151,8 +164,8 @@ select seekdb because the machine has fewer resources.
 - If the user asks for the default or delegates the choice, use OceanBase CE.
 - If the user already chose CE, seekdb, the lightweight option, or an existing
   database, honor that choice without asking again.
-- For retries, upgrades or an existing deployment, read its original vars file
-  and saved deployment state first and preserve the backend. Do not present a
+- For retries, upgrades or an existing deployment, verify the saved deployment state
+  against the running instance and preserve its effective database settings. Do not present a
   fresh choice or switch an existing namespace; changing backend requires a
   new deployment and explicit data migration.
 
@@ -175,7 +188,7 @@ UTC timestamp covering **all retained traces**. Set it before accepting telemetr
 | Datastore state | History start |
 |---|---|
 | Confirmed empty, with no reused volumes or restored telemetry | Generate the current UTC day's start once, using the preparation below. |
-| Existing deployment | Reuse its original vars file or the saved value shown by `aiv status --namespace <name>`. |
+| Existing deployment | Verify the effective saved history start against retained traces. An older vars file is a reference for comparison. |
 | Retained data, but no configured start | Inspect the earliest retained trace timestamp or ask the operator for a confirmed bound; use that timestamp or an earlier bound. Do not substitute today's date. |
 
 For **confirmed empty storage only**, run this once in a new deployment directory:
@@ -264,16 +277,17 @@ container that restarted, is not a finished deployment — read `aiv logs
 <component>` and report the real state.
 
 Use the [account setup](reference/operations.md#register-or-sign-in) at the deployed
-Web URL. Once signed in, open **Help → About** or `/about`. For a published
+Web URL. Once signed in, open **Help → Versions and updates** or `/about`. For a published
 build, compare the current version with `release-manifest.json` and expand
 Diagnostics to compare the actual frontend and backend builds with their own
 expected manifest entries. Reused components may have different older SHAs and
 build-time versions; that is valid when the release record expects them. Missing
 release metadata means an unknown product release. Record a mismatch instead of
-inferring success from an image tag. A Daily
-build shows its full derived version; **Check for updates** compares against the
-latest stable Release, not the next Daily. No stable release or a failed network
-check does not mean the deployment is up to date. The page does not upgrade it.
+inferring success from an image tag. A Daily build shows its full derived
+version. On installations with channel history, **Check for updates** follows
+the installed channel and shows a matching final release for RCs. Older
+installations may show only the latest stable release. If a check fails,
+report its status and use the requested immutable release for verification.
 For source validation, apply the [source identity checks](reference/prerequisites.md#source-build-identity-and-verification)
 instead of expecting a published release record.
 
@@ -346,7 +360,7 @@ wrapper for normal product operations.
 |---|---|
 | Per-component state and endpoints | `aiv status` |
 | Component logs | `aiv logs -n 80 backend`, `aiv logs backend -f` (`-f` = follow) |
-| Upgrade to a selected Release or Daily | Resolve its versioned assets, merge its verified vars into the original private vars file, then `aiv cast --vars-file ./aivision.vars.yaml --var IMAGE_PULL=always` |
+| Upgrade to a selected stable, RC or Daily | Follow the [existing-installation workflow](reference/upgrade.md) with the exact tag, original selectors and private vars. |
 | Refresh a floating tag | `aiv cast --var IMAGE_PULL=always` |
 | Rebuild a running stack | `aiv redeploy` |
 | Stop everything, keep data | `aiv destroy` |
