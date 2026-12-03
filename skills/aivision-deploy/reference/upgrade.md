@@ -98,9 +98,9 @@ An inspection-only request does not authorize upgrade or container removal.
    release overrides and, for a managed Docker or Compose database, the same
    database image pin for `gauge` and `cast`. Run the page's complete preflight
    and lifecycle block so both commands use the inputs verified before
-   confirmation. Keep the printed private, read-only blueprint path with the
-   deployment records when using a custom blueprint. Check `status` before
-   and after.
+   confirmation. For a custom Docker blueprint, keep the printed read-only
+   copy with the deployment records. CLI-managed Compose retains its own
+   deployment bundle. Check `status` before and after.
    The [product upgrade guide](https://github.com/antgroup/ai-vision/blob/develop/docs/version-info.md#upgrade-an-existing-installation)
    links the procedure to the version page. For standalone source Compose,
    retain the [existing file and environment](docker.md#product-compose-source-version).
