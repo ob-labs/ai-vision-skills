@@ -70,8 +70,11 @@ An inspection-only request does not authorize upgrade or container removal.
    selectors and final overrides. For the built-in blueprint, run from an empty
    directory with absolute paths. Compare the writable SigNoz metastore and the
    physical database volumes at each data destination to the running containers.
-   For an external database, compare the rendered backend connection and
-   credentials to the live configuration locally. Keep those values private.
+   On the deployment host compare the rendered SigNoz telemetry-store provider
+   and connection to the running data backend, including any active overrides.
+   Also check the application’s connection when it uses an external database.
+   Stop on a difference or an unverifiable configuration. Keep connection
+   strings and credentials private.
 
    **Managed CE or seekdb:** Inspect the running database container's image ID.
    Resolve a single immutable digest in its original repository and verify that
@@ -178,9 +181,11 @@ database/metastore/configuration/image set. Do not perform automatic rollback.
 For a manually installed regular executable, use the staged kit's
 `sh "$AIV_RELEASE_DIR/install-prepared-cli.sh" "$AIV_CLI_PATH"` when present.
 Set the variables to the prepared directory and the absolute permanent path.
-Record the old binary backup printed by the helper. Open a new terminal and
-run the same helper with `--check` before the path to verify resolution and
-version. For a package-managed installation, use its manager to install the
+Before replacing a standalone CLI, confirm its directory entry wins on PATH,
+even when two names are hard links to the same old executable. Record the
+backup and verify that the resolved command reports the new version. Open a
+new terminal and run the same helper with `--check` before the path to verify
+resolution and version. For a package-managed installation, use its manager to install the
 exact target version. Older kits and package-managed installs use the
 [durable PATH and fresh-shell checks](prerequisites.md#finish-durable-path-setup).
 
