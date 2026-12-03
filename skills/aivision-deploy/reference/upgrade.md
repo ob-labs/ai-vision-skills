@@ -72,7 +72,8 @@ An inspection-only request does not authorize upgrade or container removal.
    physical database volumes at each data destination to the running containers.
    On the deployment host compare the rendered SigNoz telemetry-store provider
    and connection to the running data backend, including any active overrides.
-   Also check the application’s connection when it uses an external database.
+   Compare the effective application database connection for both managed and
+   external databases, including its credentials.
    Stop on a difference or an unverifiable configuration. Keep connection
    strings and credentials private.
 
@@ -88,11 +89,18 @@ An inspection-only request does not authorize upgrade or container removal.
    be verified. An external database has no local image to override.
 
    For Kubernetes, use the original CLI home and cluster context. Match the saved
-   settings to the live namespace, public endpoint, ingress/TLS, managed ingress
-   NodePorts, database image and bound PVCs.
+   settings to the live namespace, public endpoint, ingress/TLS, database image
+   and bound PVCs. For managed Ingress, check the controller Deployment image
+   and both NodePorts. Privately compare the live SigNoz connection with the
+   Secret the target CLI will generate. Follow the installation's original
+   procedure if its trace store was redirected or a check cannot be completed.
 6. Run the staged CLI with the original selectors. Use the same verified
    release overrides and, for a managed Docker or Compose database, the same
-   database image pin for `gauge` and `cast`. Check `status` before and after.
+   database image pin for `gauge` and `cast`. Run the page's complete preflight
+   and lifecycle block so both commands use the inputs verified before
+   confirmation. Keep the printed private, read-only blueprint path with the
+   deployment records when using a custom blueprint. Check `status` before
+   and after.
    The [product upgrade guide](https://github.com/antgroup/ai-vision/blob/develop/docs/version-info.md#upgrade-an-existing-installation)
    links the procedure to the version page. For standalone source Compose,
    retain the [existing file and environment](docker.md#product-compose-source-version).
