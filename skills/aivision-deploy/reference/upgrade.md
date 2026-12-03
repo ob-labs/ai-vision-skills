@@ -63,21 +63,36 @@ An inspection-only request does not authorize upgrade or container removal.
    an old private file can roll back a password rotation, port change or removed setting.
    Check higher-priority environment and CLI overrides privately. Preserve the
    effective datastore, credentials, ports, volumes and trace history bound.
-5. Match the original saved deployment to the running installation before `gauge`
-   or `cast`. For Docker, check the saved namespace/workdir, container ownership,
-   database storage and SigNoz metastore mounts. For CLI-managed Compose, also
-   match the Compose project and its persistent mounts. Explicitly select the
-   original blueprint. A blank `--file` can select a blueprint from the working
-   directory. Run the builtin blueprint from an empty directory with absolute paths.
-   Stop if the saved settings or the live resource identity cannot be established.
+5. Use the preflight in **Help → Versions and updates → Manual steps** for
+   the selected version and original deployment. On Docker or CLI-managed
+   Compose, match the namespace, workdir, running container ownership and
+   Compose project. Render the original blueprint with the staged CLI, original
+   selectors and final overrides. For the built-in blueprint, run from an empty
+   directory with absolute paths. Compare the writable SigNoz metastore and the
+   physical database volumes at each data destination to the running containers.
+   For an external database, compare the rendered backend connection and
+   credentials to the live configuration locally. Keep those values private.
+
+   **Managed CE or seekdb:** Inspect the running database container's image ID.
+   Resolve a single immutable digest in its original repository and verify that
+   inspecting this digest yields that same image ID on the target platform.
+   Add `--var "OB_IMAGE=$db_pin"` to **both** `gauge` and `cast`, where
+   `db_pin` is the verified `repository@sha256:…` value. Check the resulting
+   database service and, for seekdb, the initializer in the render. This also
+   applies with `IMAGE_PULL=always` and the six legacy `--var` release values.
+   A floating tag can move between inspecting the container and pulling the
+   image. Stop before either command if the digest, render or storage cannot
+   be verified. An external database has no local image to override.
+
    For Kubernetes, use the original CLI home and cluster context. Match the saved
-   settings to the live namespace, public endpoint, ingress/TLS, database and
-   bound PVCs. A successful `status` with a fresh CLI home can still use defaults.
-6. Use the staged CLI and the same verified selectors for `status`, `gauge`, `cast`
-   and the subsequent `status`. Supply the six-key overlay for `gauge` and `cast`.
-   The product's [version page and upgrade guide](https://github.com/antgroup/ai-vision/blob/develop/docs/version-info.md#upgrade-an-existing-installation)
-   provide the copyable commands for each supported method. For standalone source
-   Compose retain the [existing file and environment](docker.md#product-compose-source-version).
+   settings to the live namespace, public endpoint, ingress/TLS, managed ingress
+   NodePorts, database image and bound PVCs.
+6. Run the staged CLI with the original selectors. Use the same verified
+   release overrides and, for a managed Docker or Compose database, the same
+   database image pin for `gauge` and `cast`. Check `status` before and after.
+   The [product upgrade guide](https://github.com/antgroup/ai-vision/blob/develop/docs/version-info.md#upgrade-an-existing-installation)
+   links the procedure to the version page. For standalone source Compose,
+   retain the [existing file and environment](docker.md#product-compose-source-version).
 
 ## Known stopped legacy SigNoz recovery
 

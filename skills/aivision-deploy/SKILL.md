@@ -36,7 +36,9 @@ on a separate volume. Keep the existing instance available for its history.
 For a distributed upgrade, use the [existing-installation workflow](reference/upgrade.md)
 before the new-install steps below. Let the matching `aiv` CLI perform the
 lifecycle. Preserve the original target, namespace, state, datastore, credentials
-and history bound; resolve one published product version for all five images.
+and history bound. Select one published product version for all five service
+images. For a managed Docker or Compose database, separately pin the running
+database image by digest for both `gauge` and `cast`.
 Continue routine preparation, upgrade and verification under the user's existing
 authorization, without repeating choices they already made. The reference also
 covers the narrowly verified stopped legacy data-backend recovery and the
