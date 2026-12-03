@@ -199,8 +199,10 @@ external OceanBase support. Repeated casts may interrupt service; failures retai
 resources without automatic rollback. Keep the [consistent restore set](operations.md#backup-and-rollback)
 before an update. From the original CLI home, use the version page's Kubernetes
 preflight to match the saved cluster UID and namespace, Web endpoint, Ingress
-TLS settings, database image and bound PVC. For managed Ingress, compare the
-controller Deployment image and both NodePorts. The fixed target generates the
+TLS settings and database image. Check the effective database settings for
+the backend and diagnosis Deployments and the writable PVC SigNoz mounts at
+`/var/lib/signoz`. For managed Ingress, compare the controller Deployment
+image and both NodePorts. The fixed target generates the
 SigNoz Secret from the tenant credential. Privately compare that connection
 with the current trace store. Use the release-specific maintenance procedure
 if a check fails or the target changes the fixed Secret layout.
