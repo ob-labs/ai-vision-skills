@@ -52,6 +52,22 @@ fails explicitly instead of returning partial history. A recent 93-day window
 does not establish all-history coverage. The fixed Kubernetes CLI does not
 accept the history-start configuration; health checks cannot establish v1 reads.
 
+## Native Trace deletion readiness
+
+Deletion is opt-in. Before enabling it, verify compatible backend, data-backend,
+diagnosis and ingest-gateway builds that implement the same deletion protocol.
+Follow the [product setup instructions](https://github.com/antgroup/ai-vision/blob/f5e354757edd53d4bc0318c368db2d1baf229498/ai-vision/aivision-py-be/README.md#native-trace-deletion)
+for the common ownership epoch, private deletion credential and backend
+admission setting. An authorized Space key administrator grants access to the
+specific active Agent UUID on the intended key.
+
+To pause admission, keep the paired services, epoch and private credential in
+place for recovery and replay protection. Follow
+[the RFC operator procedures](https://github.com/antgroup/ai-vision/blob/3b20b306a7f0d47b6093e9c107b16eabe0c9ccaf/docs/rfcs/trace-deletion.md#operator-procedures)
+before disabling an Agent, switching native storage, or serving a restored
+backup. Use the [Trace deletion workflow](https://github.com/ob-labs/ai-vision-skills/blob/main/skills/aivision-trace/reference/native-trace-deletion.md)
+with a compatible CLI for an explicitly approved batch.
+
 ## Release and build identity
 
 A verified release manifest establishes the installed product version and the
