@@ -100,6 +100,8 @@ Langfuse v1 reads in the Kubernetes recipe.
 Use `frontend`, `backend`, `diagnosis`, `ingest-gateway`, `data-backend` and
 `database` as product component names. The bundled [component compatibility](reference/operations.md#component-names-and-configuration)
 records aliases and implementation names.
+For a deployment explicitly enabling deletion, check
+[native Trace deletion readiness](reference/operations.md#native-trace-deletion-readiness).
 Existing resource names, service DNS, state and volume bindings remain stable.
 The data-backend image must provide `/api/v1/ready` and native
 `/app/signoz healthcheck --ready`, backed by a bounded telemetry-store `SELECT 1`.

@@ -1,6 +1,6 @@
 ---
 name: aivision-trace
-description: Use the aiv CLI to inspect AI Vision traces, span trees, and sessions, investigate slow or failed requests, or export telemetry for replay and evaluation.
+description: Use the aiv CLI to inspect AI Vision traces, spans, and sessions, export telemetry, or delete explicitly selected native Trace IDs on a compatible deployment.
 ---
 
 # AI Vision Trace
@@ -36,6 +36,13 @@ not block a working query key. For missing profiles, key setup, changed spaces,
 401/403/404, failed metadata or empty results, follow
 [reference/query-setup.md](reference/query-setup.md). Preserve failures and verify
 scope before widening a window or inferring that collection is broken.
+
+## Delete a native Trace batch
+
+For an explicit deletion request, follow
+[reference/native-trace-deletion.md](reference/native-trace-deletion.md). Verify
+the CLI and deployment support deletion, then present the exact scoped batch
+for authorization before submitting it.
 
 ## Inspect and export
 
@@ -107,6 +114,6 @@ full exports, session context, usage and the record contract. In particular:
   Correlate logs using their actual time field, full timestamp precision and
   scope; unresolved parsing stays an explicit gap.
 
-Use JSON for processing. Keep raw exports private and outside version control;
-redact payloads before sharing. This skill reads telemetry and produces local
-artifacts; it does not manage platform datasets.
+Use JSON for processing. Keep raw exports private and outside version control.
+Redact payloads before sharing. Inspection and export read telemetry and
+produce local artifacts.
