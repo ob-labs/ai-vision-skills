@@ -60,16 +60,13 @@ class ReleaseDiscoveryTests(unittest.TestCase):
             release("all-in-one-preview-v0.1.0-daily.20261119", "2026-11-19T10:00:00Z", 9,
                     target=ARM64, missing=(ARM64_CLI,)),
         ]]
-        fixture = patch.object(installer, "output", return_value=json.dumps(pages))
+        fixture = patch.object(installer, "release_pages", return_value=pages)
         self.addCleanup(fixture.stop)
         self.output = fixture.start()
 
     def test_discovery_filters_release_profile_and_checks_all_pages(self):
         self.assertEqual(installer.resolve_release(None, AMD64), LATEST)
-        self.output.assert_called_once_with(
-            "gh", "api", "--hostname", "github.com", "--paginate", "--slurp",
-            "repos/antgroup/ai-vision/releases?per_page=100",
-        )
+        self.output.assert_called_once_with()
 
     def test_exact_tag_selects_older_release_and_never_falls_back(self):
         self.assertEqual(installer.resolve_release(EARLY, AMD64), EARLY)
@@ -87,11 +84,11 @@ class ReleaseDiscoveryTests(unittest.TestCase):
             release("v0.6.0-daily.20261121", "2026-11-21T10:00:00Z", 11,
                     extra=(PRODUCT_MANIFEST,), target=ARM64, missing=(ARM64_MANIFEST, ARM64_ARCHIVE)),
         ]]
-        self.output.return_value = json.dumps(pages)
+        self.output.return_value = pages
         self.assertEqual(installer.resolve_release(None, ARM64), DAILY)
-        self.assertEqual(installer.resolve_release(DAILY, ARM64), DAILY)
-        with self.assertRaisesRegex(ValueError, "No published All-in-One release for linux/amd64"):
-            installer.resolve_release(DAILY, AMD64)
+        with patch.object(installer, "preview_manifest") as verify:
+            self.assertEqual(installer.resolve_release(DAILY, ARM64), DAILY)
+            self.assertEqual(verify.call_args.args[1:], (DAILY, ARM64))
 
 
 class PlatformTests(unittest.TestCase):
@@ -317,7 +314,7 @@ class ProductDailyPackageTests(unittest.TestCase):
             with self.subTest(target=target):
                 manifest = self.package(target)
                 (self.folder / manifest["archive"]).unlink()
-                actual, _ = installer.release_manifest(self.folder, None, target)
+                actual, _ = installer.preview_manifest(self.folder, None, target)
                 self.assertEqual(actual, manifest)
                 self.assertEqual(installer.image_archive(self.folder, actual, None, "auto", True)[0],
                                  manifest["zstd_archive"])
@@ -329,7 +326,7 @@ class ProductDailyPackageTests(unittest.TestCase):
         self.record_file(PRODUCT_MANIFEST, json.dumps(self.product_manifest).encode())
         self.write_checksums()
         with self.assertRaisesRegex(ValueError, "source candidate differs from the product Release manifest"):
-            installer.release_manifest(self.folder, None, ARM64)
+            installer.preview_manifest(self.folder, None, ARM64)
 
     def test_online_daily_checks_both_manifests_and_the_checksum_file(self):
         manifest = self.package(ARM64)
@@ -346,10 +343,10 @@ class ProductDailyPackageTests(unittest.TestCase):
             installer, "published_assets", return_value=assets,
         ), patch.object(installer, "download", side_effect=download):
             destination = Path(directory)
-            self.assertEqual(installer.release_manifest(destination, DAILY, ARM64)[0], manifest)
-            payloads[installer.SUMS] += b"changed"
-            with self.assertRaisesRegex(ValueError, "SHA256SUMS size"):
-                installer.release_manifest(destination, DAILY, ARM64)
+            self.assertEqual(installer.preview_manifest(destination, DAILY, ARM64)[0], manifest)
+            payloads[ARM64_MANIFEST] += b"changed"
+            with self.assertRaisesRegex(ValueError, "SHA-256 does not match"):
+                installer.preview_manifest(destination, DAILY, ARM64)
 
     def test_offline_daily_runs_sample_with_the_owned_instance_ports(self):
         self.package(ARM64)

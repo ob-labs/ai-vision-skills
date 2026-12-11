@@ -123,8 +123,13 @@ and `AIVISION_RELEASE_MANIFEST_BASE64` from its verified CE vars asset into one 
 references pin all five bundled services, including SigNoz. The release metadata
 key supplies the installed product version to About without rewriting original
 component build information.
-Use the service digests from the official manifest. Match the runtime mode to
-the actual CLI and images.
+Apply the [selected image source overrides](image-source.md#distributed-docker-compose-and-kubernetes)
+to keep the official service digests at the chosen registry. Set
+`IMAGE_AUTH: anonymous` in that file for a new deployment with public Docker
+Hub images. When the cluster needs Docker Hub authentication, set
+`IMAGE_AUTH: auto` and reference an existing same-namespace Docker Hub pull
+Secret through `IMAGE_PULL_SECRET`. Match the runtime mode to the actual CLI
+and images.
 Do not copy Docker-only `OB_BACKEND` or its `OB_IMAGE`: Kubernetes uses its own
 Operator-compatible OceanBase image. Do not copy the Docker history-start or
 password keys, which this target does not accept. Keep the file outside source

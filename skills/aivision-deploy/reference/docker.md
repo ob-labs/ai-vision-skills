@@ -21,8 +21,9 @@ First [prepare the fixed history start](../SKILL.md#fix-the-history-start-before
 in `./aivision.vars.yaml`. Generate it once only for confirmed empty storage;
 reuse the saved timestamp for retained data and all subsequent casts. Merge the
 selected published Release or Daily's [verified image variables](prerequisites.md#resolve-the-version-and-download-matching-assets)
-into that same private file, preserving its other settings. Confirm the selected
-images and datastore support the Docker daemon platform. For explicitly
+into that same private file, preserving its other settings. Apply the
+[selected image source overrides](image-source.md#distributed-docker-compose-and-kubernetes).
+Confirm the selected images and datastore support the Docker daemon platform. For explicitly
 requested source images, follow [source build identity and verification](prerequisites.md#source-build-identity-and-verification)
 and use `IMAGE_PULL=missing` in the command below for unpublished local images.
 
@@ -86,7 +87,8 @@ Generic Kubernetes/systemd generation still does not support managed seekdb.
 
 Use the matching CLI from a published build containing `OB_BACKEND` support, or
 the explicitly requested matching source build. For published builds, merge
-`release-seekdb.vars.yaml` from that build into the same private vars file.
+`release-seekdb.vars.yaml` from that build into the same private vars file, then
+apply the [selected image source overrides](image-source.md#distributed-docker-compose-and-kubernetes).
 Keep the same history-start preparation; the verified vars asset sets both the
 seekdb selector and its corresponding database image. For a source build, save
 `OB_BACKEND: "seekdb"` and the validated `OB_IMAGE` explicitly; preserve the

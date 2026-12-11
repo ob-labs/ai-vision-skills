@@ -2,13 +2,14 @@
 """Install AI Vision All-in-One Personal Edition on a supported local Linux Docker host."""
 
 import argparse
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 import hashlib
 import json
 import os
 from pathlib import Path
 import platform
 import re
+import selectors
 import shutil
 import socket
 import subprocess
@@ -16,14 +17,25 @@ import sys
 import tarfile
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 import time
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 REPO = "antgroup/ai-vision"
+DOCKERHUB_NAMESPACE = "antaivision"
 PRODUCT_PROFILE = "all-in-one"
 LEGACY_PROFILE = "all-in-one-preview"
 DAILY_VERSION = r"\d+\.\d+\.\d+-daily\.\d{8}(?:\.\d+)?"
-PRODUCT_TAG = re.compile(rf"v{DAILY_VERSION}")
-TAG = re.compile(rf"(?:all-in-one-preview-)?{PRODUCT_TAG.pattern}")
+NUMERIC_PART = r"(?:0|[1-9][0-9]*)"
+STABLE_VERSION = rf"{NUMERIC_PART}\.{NUMERIC_PART}\.{NUMERIC_PART}"
+# Keep versioned tag syntax in sync with scripts/ci/release_plan.py. The installer is standalone.
+TAGGED_VERSION = rf"{STABLE_VERSION}(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?"
+PRODUCT_TAG = re.compile(rf"v({DAILY_VERSION}|{TAGGED_VERSION})")
+STABLE_TAG = re.compile(rf"v{STABLE_VERSION}")
+DAILY_TAG = re.compile(rf"v{DAILY_VERSION}")
+LEGACY_TAG = re.compile(rf"all-in-one-preview-v{DAILY_VERSION}")
+TAG = re.compile(rf"(?:{PRODUCT_TAG.pattern}|{LEGACY_TAG.pattern})")
 # Existing offline bundles may still carry the former delivery- tag prefix.
 BASE = re.compile(rf"(?:delivery-)?v({DAILY_VERSION})")
 ARCHITECTURES = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
@@ -43,8 +55,8 @@ OWNER = "io.aivision.all-in-one.instance"
 RELEASE = "io.aivision.all-in-one.release"
 
 
-def output(*args):
-    return subprocess.check_output(args, text=True).strip()
+def output(*args, timeout=None):
+    return subprocess.check_output(args, text=True, timeout=timeout).strip()
 
 
 def linux_platform(system, architecture):
@@ -53,26 +65,67 @@ def linux_platform(system, architecture):
     return f"linux/{ARCHITECTURES[architecture]}"
 
 
+class ReleaseRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urlsplit(newurl)
+        if target.scheme != "https" or target.hostname not in {
+            "github.com", "api.github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com",
+        }:
+            raise ValueError("Release downloads must use an official GitHub HTTPS endpoint.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+urlopen = build_opener(ReleaseRedirects()).open
+
+
+def release_pages():
+    page_number = 1
+    while True:
+        request = Request(f"https://api.github.com/repos/{REPO}/releases?per_page=100&page={page_number}",
+                          headers={"Accept": "application/vnd.github+json"})
+        try:
+            with urlopen(request, timeout=30) as response:
+                page = json.load(response)
+        except HTTPError as error:
+            if error.code in (403, 429):
+                raise ValueError("GitHub Release discovery is rate-limited. Use --tag with an exact published tag.") from error
+            raise
+        if not isinstance(page, list):
+            raise ValueError("GitHub did not return a Release list.")
+        yield page
+        if len(page) < 100:
+            return
+        page_number += 1
+
+
 def resolve_release(tag, target):
+    if tag is not None and PRODUCT_TAG.fullmatch(tag):
+        with TemporaryDirectory(prefix="aiv-resolve-release-") as directory:
+            preview_manifest(Path(directory), tag, target)
+        return tag
+
     manifest, image, cli = ASSETS[target]
     required_assets = {manifest, image, "install-all-in-one.py", SUMS}
     if target == "linux/arm64":
         required_assets.add(cli)
-    product_assets = required_assets | {cli, PRODUCT_MANIFEST}
-    pages = json.loads(output(
-        "gh", "api", "--hostname", "github.com", "--paginate", "--slurp",
-        f"repos/{REPO}/releases?per_page=100",
-    ))
-    releases = [
-        release for page in pages for release in page
-        if TAG.fullmatch(release["tag_name"]) and (tag is None or tag == release["tag_name"])
-        and release["prerelease"] and not release["draft"] and release["published_at"]
-        and (product_assets if PRODUCT_TAG.fullmatch(release["tag_name"]) else required_assets)
-        <= {asset["name"] for asset in release["assets"] if asset["state"] == "uploaded"}
-    ]
+    required_product = required_assets | {cli, PRODUCT_MANIFEST}
+    releases = []
+    for page in release_pages():
+        for release in page:
+            current_tag = release["tag_name"]
+            stable = STABLE_TAG.fullmatch(current_tag) is not None
+            preview = DAILY_TAG.fullmatch(current_tag) or LEGACY_TAG.fullmatch(current_tag)
+            # RCs are opt-in through an exact versioned tag.
+            if not (stable or preview) or (tag is not None and tag != current_tag):
+                continue
+            if release["draft"] or release["prerelease"] == stable or not release["published_at"]:
+                continue
+            required = required_product if PRODUCT_TAG.fullmatch(current_tag) else required_assets
+            if required <= {asset["name"] for asset in release["assets"] if asset["state"] == "uploaded"}:
+                releases.append(release)
     if not releases:
         raise ValueError(f"No published All-in-One release for {target} matches the request in {REPO}.")
-    return max(releases, key=lambda release: (release["published_at"], release["id"]))["tag_name"]
+    return max(releases, key=lambda release: (not release["prerelease"], release["published_at"], release["id"]))["tag_name"]
 
 
 def file_sha256(path):
@@ -108,6 +161,14 @@ def asset_identity(assets, name):
 
 
 def download(folder, tag, *names):
+    if PRODUCT_TAG.fullmatch(tag):
+        for name in names:
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
+                raise ValueError("Invalid Release asset name.")
+            request = Request(f"https://github.com/{REPO}/releases/download/{tag}/{name}")
+            with urlopen(request, timeout=60) as response, (folder / name).open("wb") as destination:
+                shutil.copyfileobj(response, destination, length=1024 * 1024)
+        return
     command = ["gh", "release", "download", tag, "--repo", f"github.com/{REPO}", "--dir", str(folder)]
     for name in names:
         command.extend(("--pattern", name))
@@ -129,17 +190,18 @@ def require_size(value):
 def read_manifest(folder, selected, target):
     manifest_name, archive, client_archive = ASSETS[target]
     manifest = json.loads((folder / manifest_name).read_text(encoding="utf-8"))
-    base = BASE.fullmatch(manifest["base_release"])
-    tag = manifest["release_tag"]
-    product = PRODUCT_TAG.fullmatch(tag) is not None
+    manifest_tag = manifest["release_tag"]
+    product = PRODUCT_TAG.fullmatch(manifest_tag)
+    base = (PRODUCT_TAG if product else BASE).fullmatch(manifest["base_release"])
+    expected_profile = PRODUCT_PROFILE if product else LEGACY_PROFILE
     if (
         manifest.get("schema_version") != 1
-        or manifest.get("profile") != (PRODUCT_PROFILE if product else LEGACY_PROFILE)
+        or manifest.get("profile") != expected_profile
         or manifest.get("platform") != target
-        or not TAG.fullmatch(tag)
-        or (selected is not None and tag != selected)
+        or not TAG.fullmatch(manifest["release_tag"])
+        or (selected is not None and manifest["release_tag"] != selected)
         or base is None
-        or (product and manifest["base_release"] != tag)
+        or (product and manifest["base_release"] != manifest_tag)
         or manifest.get("archive") != archive
         or not SHA256.fullmatch(manifest["archive_sha256"])
         or not require_size(manifest.get("archive_bytes"))
@@ -215,49 +277,54 @@ def cached_image_archive(cache_dir, tag, name, digest, size):
     return archive
 
 
-def verify_product_manifest(folder, manifest):
+def product_assets(folder, manifest):
     path = folder / PRODUCT_MANIFEST
     verify_file(path, sum_for(folder, PRODUCT_MANIFEST))
     product = json.loads(path.read_text(encoding="utf-8"))
-    source = {key: product.get(key) for key in SOURCE_KEYS}
+    source = {key: product[key] for key in SOURCE_KEYS}
     tag = manifest["release_tag"]
-    if (
-        source != manifest.get("source_candidate")
-        or source["source_repository"] != REPO
-        or source["release_tag"] != tag
-        or product.get("product_version") != tag[1:]
-        or product.get("channel") != "daily"
-        or product.get("personal_edition") is not True
-        or not re.fullmatch(r"[0-9a-f]{40}", source["source_sha"] or "")
-        or not re.fullmatch(r"[1-9][0-9]*\.[1-9][0-9]*", source["build_id"] or "")
-    ):
+    version = tag[1:]
+    channel = product.get("channel")
+    if channel == "daily":
+        channel_matches = DAILY_TAG.fullmatch(tag)
+    else:
+        channel_matches = re.fullmatch(TAGGED_VERSION, version) and channel == ("rc" if "-" in version else "stable")
+    if (source != manifest.get("source_candidate") or source["source_repository"] != REPO
+            or source["release_tag"] != tag or product.get("product_version") != version
+            or not channel_matches
+            or not re.fullmatch(r"[0-9a-f]{40}", source["source_sha"])
+            or not re.fullmatch(r"[1-9][0-9]*\.[1-9][0-9]*", source["build_id"])):
         raise ValueError("The All-in-One source candidate differs from the product Release manifest.")
-
-    cli = manifest["agent_cli"]
-    checksums = {manifest["archive"]: manifest["archive_sha256"], cli["archive"]: cli["archive_sha256"]}
+    client = manifest["agent_cli"]
+    entries = [
+        (manifest["archive"], manifest["archive_sha256"], manifest["archive_bytes"]),
+        (client["archive"], client["archive_sha256"], client["archive_bytes"]),
+    ]
     if "zstd_archive" in manifest:
-        checksums[manifest["zstd_archive"]] = manifest["zstd_archive_sha256"]
-    for name, digest in checksums.items():
-        if sum_for(folder, name) != digest:
-            raise ValueError(f"The checksum for {name} differs from the manifest.")
-
-
-def release_manifest(folder, tag, target):
-    name = ASSETS[target][0]
+        entries.append((manifest["zstd_archive"], manifest["zstd_archive_sha256"], manifest["zstd_archive_bytes"]))
     assets = {}
-    if tag is not None:
-        assets = published_assets(tag)
-        names = (SUMS, PRODUCT_MANIFEST, name) if PRODUCT_TAG.fullmatch(tag) else (name,)
-        identities = {filename: asset_identity(assets, filename) for filename in names}
-        download(folder, tag, *names)
-        for filename, identity in identities.items():
-            verify_file(folder / filename, *identity)
+    for name, digest, size in entries:
+        if sum_for(folder, name) != digest:
+            raise ValueError(f"SHA256SUMS differs from the manifest for {name}.")
+        assets[name] = {"digest": "sha256:" + digest, "size": size}
+    return assets
+
+
+def preview_manifest(folder, tag, target):
+    name = ASSETS[target][0]
     if tag is None or PRODUCT_TAG.fullmatch(tag):
+        if tag is not None:
+            download(folder, tag, SUMS, PRODUCT_MANIFEST, name)
         verify_file(folder / name, sum_for(folder, name))
-    manifest = read_manifest(folder, tag, target)
-    if manifest["profile"] == PRODUCT_PROFILE:
-        verify_product_manifest(folder, manifest)
-    return manifest, assets
+        manifest = read_manifest(folder, tag, target)
+        assets = product_assets(folder, manifest) if manifest["profile"] == PRODUCT_PROFILE else {}
+        return manifest, assets
+
+    assets = published_assets(tag)
+    digest, size = asset_identity(assets, name)
+    download(folder, tag, name)
+    verify_file(folder / name, digest, size)
+    return read_manifest(folder, tag, target), assets
 
 
 def verify_asset_metadata(assets, name, digest, size):
@@ -266,12 +333,12 @@ def verify_asset_metadata(assets, name, digest, size):
 
 
 def select_cli(folder, manifest, target, assets, online):
-    bundle_tag = manifest["release_tag"]
+    preview_tag = manifest["release_tag"]
     client = manifest.get("agent_cli")
     if client is not None:
         if online:
             verify_asset_metadata(assets, client["archive"], client["archive_sha256"], client["archive_bytes"])
-        release_tag = bundle_tag
+        release_tag = preview_tag
     else:
         if not online:
             raise ValueError("This legacy x86-64 bundle uses a separate CLI release. Use --tag for CLI access.")
@@ -285,7 +352,7 @@ def select_cli(folder, manifest, target, assets, online):
             raise ValueError("The base CLI archive checksum differs from authenticated GitHub metadata.")
         client = {"archive": archive, "archive_sha256": digest, "archive_bytes": size,
                   "version": BASE.fullmatch(release_tag).group(1)}
-    return {**client, "platform": target, "preview_tag": bundle_tag, "release_tag": release_tag,
+    return {**client, "platform": target, "preview_tag": preview_tag, "release_tag": release_tag,
             "repository": REPO}
 
 
@@ -369,15 +436,98 @@ def preflight(args, target):
     return major is not None and int(major[1]) >= 23
 
 
+def saved_image_matches(stream, expected, target):
+    """Read only the Docker export metadata and the expected image config."""
+    digest = expected.split(":", 1)[1]
+    config_paths = {f"{digest}.json", f"blobs/sha256/{digest}"}
+    metadata = {}
+    with tarfile.open(fileobj=stream, mode="r|") as archive:
+        for entry in archive:
+            if entry.name not in config_paths and entry.name != "manifest.json":
+                continue
+            if not entry.isreg() or entry.size > 1024 * 1024 or entry.name in metadata:
+                raise ValueError("Invalid image metadata in Docker save output.")
+            metadata[entry.name] = archive.extractfile(entry).read()
+
+    images = json.loads(metadata.get("manifest.json", b"[]"))
+    if not isinstance(images, list) or len(images) != 1 or not isinstance(images[0], dict):
+        return False
+    path = images[0].get("Config")
+    if not isinstance(path, str) or path not in config_paths or path not in metadata:
+        return False
+    raw_config = metadata[path]
+    if hashlib.sha256(raw_config).hexdigest() != digest:
+        return False
+    config = json.loads(raw_config)
+    return f"{config['os']}/{config['architecture']}" == target
+
+
+def verification_time_left(deadline):
+    if deadline is None:
+        return None
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Docker image verification timed out.")
+    return remaining
+
+
+class DockerExportReader:
+    """Read a Docker export pipe without blocking beyond its shared deadline."""
+
+    def __init__(self, pipe, selector, deadline):
+        self.descriptor = pipe.fileno()
+        self.selector = selector
+        self.deadline = deadline
+        selector.register(pipe, selectors.EVENT_READ)
+
+    def read(self, size):
+        if not self.selector.select(verification_time_left(self.deadline)):
+            raise TimeoutError("Docker image verification timed out.")
+        # A buffered pipe read can block while waiting to fill the requested size.
+        return os.read(self.descriptor, size)
+
+
+def verified_image(manifest, reference=None, *, known_id=None, timeout=None):
+    deadline = time.monotonic() + timeout if timeout is not None else None
+    expected, target = manifest["image_id"], manifest["platform"]
+    image_id, actual_platform = output(
+        "docker", "image", "inspect", "--format", "{{.Id}} {{.Os}}/{{.Architecture}}",
+        reference or manifest["image_tag"], timeout=verification_time_left(deadline),
+    ).split()
+    verification_time_left(deadline)
+    if actual_platform == target and image_id in (expected, known_id):
+        return image_id
+    if actual_platform == target and re.fullmatch(r"sha256:" + SHA256.pattern, image_id):
+        # The containerd image store exposes the OCI descriptor in .Id. Bind
+        # that immutable ID to the published config rather than trusting a tag.
+        command = ["docker", "image", "save", image_id]
+        with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
+            try:
+                with ExitStack() as resources:
+                    stream = process.stdout
+                    if deadline is not None:
+                        selector = resources.enter_context(selectors.DefaultSelector())
+                        stream = DockerExportReader(stream, selector, deadline)
+                    matches = saved_image_matches(stream, expected, target)
+                    # Finish reading any tar padding before checking the export status.
+                    while stream.read(1024 * 1024):
+                        pass
+                    status = process.wait(timeout=verification_time_left(deadline))
+                    if status == 0 and matches:
+                        return image_id
+            finally:
+                # Popen waits on exit. Stop the child first if reading or waiting failed.
+                if process.poll() is None:
+                    process.kill()
+    raise ValueError("The Docker image does not match the manifest identity and platform.")
+
+
 def local_image(manifest):
     image_tag = manifest["image_tag"]
     known_tags = output("docker", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}").splitlines()
     if image_tag not in known_tags:
-        return False
-    image_ref = "{{.Id}} {{.Os}}/{{.Architecture}}"
-    if output("docker", "image", "inspect", "--format", image_ref, image_tag) != f"{manifest['image_id']} {manifest['platform']}":
-        raise ValueError(f"Docker image tag {image_tag} already points to different bytes.")
-    return True
+        return None
+    return verified_image(manifest)
 
 
 def check_resources(name, manifest):
@@ -388,20 +538,18 @@ def check_resources(name, manifest):
     return network_labels, volume_labels
 
 
-def install(args, manifest, archive, labels):
+def install(args, manifest, archive, labels, image=None):
     name = args.name
     network, volume = name + "-network", name + "-data"
     network_labels, volume_labels = labels
     target = manifest["platform"]
 
-    image = manifest["image_id"]
-    image_tag = manifest["image_tag"]
-    image_ref = "{{.Id}} {{.Os}}/{{.Architecture}}"
     if archive is not None:
         print(f"Loading {archive.name} into Docker...", flush=True)
         subprocess.run(["docker", "load", "--input", str(archive)], check=True)
-    if output("docker", "image", "inspect", "--format", image_ref, image_tag) != f"{image} {target}":
-        raise ValueError("The loaded Docker image does not match the manifest identity and platform.")
+        image = verified_image(manifest, known_id=image)
+    elif image is None:
+        image = verified_image(manifest)
 
     prepare_resource("network", network, network_labels)
     prepare_resource("volume", volume, volume_labels)
@@ -441,6 +589,11 @@ def install(args, manifest, archive, labels):
 
 def deploy(args, folder, tag, manifest, assets, zstd_supported):
     labels = check_resources(args.name, manifest)
+    source = args.image_source
+    if source != "archive":
+        image = pull_registry_image(manifest, source, args.dockerhub_namespace, args.image_reference)
+        install(args, manifest, None, labels, image=image)
+        return
     loaded = local_image(manifest)
     if tag and "agent_cli" in manifest:
         client = manifest["agent_cli"]
@@ -452,8 +605,30 @@ def deploy(args, folder, tag, manifest, assets, zstd_supported):
         selected = image_archive(folder, manifest, assets if tag else None, args.archive_format, zstd_supported)
         archive = cached_image_archive(args.cache_dir, tag, *selected) if tag else folder / selected[0]
     else:
-        print(f"Using verified local image {manifest['image_id']}.", flush=True)
-    install(args, manifest, archive, labels)
+        print(f"Using verified local image {loaded}.", flush=True)
+    install(args, manifest, archive, labels, image=loaded)
+
+
+def registry_image(manifest, source, namespace=DOCKERHUB_NAMESPACE, reference=None):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{2,29}", namespace):
+        raise ValueError("Invalid Docker Hub namespace.")
+    roots = {"dockerhub": f"docker.io/{namespace}", "ghcr": "ghcr.io/antgroup/ai-vision"}
+    if source not in roots or not PRODUCT_TAG.fullmatch(manifest["release_tag"]):
+        raise ValueError("Registry pulls require a versioned product Release and dockerhub or ghcr.")
+    repository = roots[source] + "/all-in-one"
+    if reference is not None:
+        if not re.fullmatch(re.escape(repository) + r"@sha256:[a-f0-9]{64}", reference):
+            raise ValueError("The image reference must pin the selected registry's all-in-one repository.")
+        return reference
+    return repository + ":" + manifest["release_tag"][1:]
+
+
+def pull_registry_image(manifest, source, namespace=DOCKERHUB_NAMESPACE, reference=None):
+    reference = registry_image(manifest, source, namespace, reference)
+    print(f"Pulling {reference} ({manifest['platform']})...", flush=True)
+    subprocess.run(["docker", "pull", "--platform", manifest["platform"], reference], check=True)
+    # A version tag alone is not provenance: bind its config to the verified Release.
+    return verified_image(manifest, reference=reference)
 
 
 def sample_instance(name):
@@ -485,15 +660,16 @@ def sample_trace(args, target):
     with (nullcontext(args.from_dir) if args.from_dir else TemporaryDirectory(prefix="aiv-sample-trace-")) as directory:
         folder = Path(directory).resolve()
         if args.from_dir:
-            if release_manifest(folder, None, target)[0]["release_tag"] != tag:
+            if preview_manifest(folder, None, target)[0]["release_tag"] != tag:
                 raise ValueError(f"The local bundle does not match {args.name}'s release {tag}.")
             verify_file(folder / SAMPLE, sum_for(folder, SAMPLE))
+        elif PRODUCT_TAG.fullmatch(tag):
+            preview_manifest(folder, tag, target)
+            download(folder, tag, SAMPLE)
+            verify_file(folder / SAMPLE, sum_for(folder, SAMPLE))
         else:
-            product = PRODUCT_TAG.fullmatch(tag) is not None
-            assets = release_manifest(folder, tag, target)[1] if product else published_assets(tag)
+            assets = published_assets(tag)
             digest, size = asset_identity(assets, SAMPLE)
-            if product and sum_for(folder, SAMPLE) != digest:
-                raise ValueError(f"The checksum for {SAMPLE} differs from authenticated GitHub metadata.")
             download(folder, tag, SAMPLE)
             verify_file(folder / SAMPLE, digest, size)
         subprocess.run([sys.executable, str(folder / SAMPLE), "--web-port", str(web_port),
@@ -511,6 +687,10 @@ def main():
     operation.add_argument("--install-cli", action="store_true", help="Install the matching Agent CLI without Docker.")
     operation.add_argument("--sample-trace", action="store_true", help="Send a synthetic Trace to a running local instance.")
     parser.add_argument("--install-dir", type=Path, default=Path("~/.local/bin"), help="Directory for --install-cli.")
+    parser.add_argument("--image-source", choices=("dockerhub", "ghcr", "archive"), default="archive",
+                        help="Pull from a registry or use the Release archive (default).")
+    parser.add_argument("--dockerhub-namespace", default=DOCKERHUB_NAMESPACE)
+    parser.add_argument("--image-reference", help="Optional exact registry digest, still verified against the Release config.")
     parser.add_argument("--archive-format", choices=("auto", "gzip", "zstd"), default="auto",
                         help="Image archive format. Auto prefers zstd on compatible Docker servers.")
     parser.add_argument("--cache-dir", type=Path, default=Path(os.environ.get("XDG_CACHE_HOME") or "~/.cache") / "aivision/all-in-one",
@@ -537,14 +717,24 @@ def main():
             sample_trace(args, target)
             return 0
         deploying = not (args.resolve or args.resolve_cli or args.install_cli)
+        if args.image_reference and args.image_source not in ("dockerhub", "ghcr"):
+            raise ValueError("--image-reference requires --image-source dockerhub or ghcr.")
+        if args.archive_format != "auto" and args.image_source in ("dockerhub", "ghcr"):
+            raise ValueError("--archive-format requires the archive image source.")
         zstd_supported = preflight(args, target) if deploying else False
-        tag = None if args.from_dir else resolve_release(args.tag, target)
+        if args.from_dir:
+            tag = None
+        elif args.tag and PRODUCT_TAG.fullmatch(args.tag) and not args.resolve:
+            # preview_manifest validates the exact product files before any installation.
+            tag = args.tag
+        else:
+            tag = resolve_release(args.tag, target)
         if args.resolve:
             print(tag)
             return 0
         with (nullcontext(args.from_dir) if args.from_dir else TemporaryDirectory(prefix="aiv-all-in-one-")) as directory:
             folder = Path(directory).resolve()
-            manifest, assets = release_manifest(folder, tag, target)
+            manifest, assets = preview_manifest(folder, tag, target)
             if args.resolve_cli or args.install_cli:
                 selection = select_cli(folder, manifest, target, assets, tag is not None)
                 if args.resolve_cli:

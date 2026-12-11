@@ -13,7 +13,7 @@ assets and the CLI are distributed through
 
 | Situation | Start here |
 |---|---|
-| Personal use on a Linux x86-64 or ARM64 Docker host | Use [All-in-One Personal Edition](reference/all-in-one.md) from a compatible Daily or a verified local bundle. One container runs the platform with embedded seekdb, and one named Docker volume holds its data. After startup, follow [the first-use handoff](#help-the-user-sign-in-and-get-started). |
+| Personal use on a Linux x86-64 or ARM64 Docker host | Use [All-in-One Personal Edition](reference/all-in-one.md) from a compatible published Release (including v0.7.1), Daily, or a verified local bundle. One container runs the platform with embedded seekdb, and one named Docker volume holds its data. After startup, follow [the first-use handoff](#help-the-user-sign-in-and-get-started). |
 | New shared deployment, an external database, or an explicit distributed Docker, Compose or Kubernetes target | Follow the distributed deployment below, including its supported platforms and datastore choices. |
 | Existing instance | Keep its mode, datastore and identity. Use the [All-in-One operations guide](reference/all-in-one.md#stop-restart-or-recreate) for an existing personal installation, or the [distributed upgrade workflow](reference/upgrade.md) for an existing distributed installation. |
 
@@ -23,7 +23,26 @@ or compatible distributed deployment assets. Use a Linux VM when the machine
 running the browser or Agent cannot host the personal edition. The steps below
 cover distributed deployments.
 
+## Choose an image source
+
+For a new installation, offer **Docker Hub (default)** or **GHCR** alongside
+the deployment/version choice. Honor an explicit choice; use Docker Hub when
+the user accepts defaults or delegates the choice. For All-in-One, pass
+`--image-source dockerhub` when using the default. All-in-One also supports a
+verified offline Release archive. For an existing installation or retry,
+preserve its recorded registry, exact version, image digests and data volumes.
+
+Follow [image source selection](reference/image-source.md). Confirm the chosen
+registry contains every required image for the exact Release before deployment.
+A missing mirror is a missing publication: explain it and offer GHCR or the
+offline bundle without silently changing sources or versions. The Docker Hub
+namespace is `antaivision` unless the maintainer supplies a different official
+namespace. Release metadata and CLI downloads still come from GitHub.
+
 ## Upgrade an existing installation
+
+Preserve the installation's recorded image source. Follow
+[image source selection](reference/image-source.md) when applying new image pins.
 
 For instructions copied from **Help → Versions and updates**, keep the exact release tag and
 inspect the original installation before choosing commands. An RC tag such as
@@ -218,7 +237,9 @@ vars file**, preserving the datastore, password, fixed history start, addresses
 and ports. Use the CE or seekdb asset for that selected backend; see
 [matching assets](reference/prerequisites.md#resolve-the-version-and-download-matching-assets).
 Use the selected base's five exact service digests, including SigNoz, and its
-`AIVISION_RELEASE_MANIFEST_BASE64`. Match the runtime configuration to the CLI
+`AIVISION_RELEASE_MANIFEST_BASE64`. Apply the
+[selected image source overrides](reference/image-source.md#distributed-docker-compose-and-kubernetes)
+before casting. Match the runtime configuration to the CLI
 and images. The standard release uses source-compatible images and CLI. For
 explicitly requested local images, keep their recorded references and use
 `IMAGE_PULL=missing` instead of `always` below when
@@ -403,7 +424,7 @@ on other machines, override `BIND_ADDR` and `PUBLIC_HOST` as described in
 | Symptom | Cause and fix |
 |---|---|
 | Release download returns 403/404 | Check the versioned tag and asset under `antgroup/ai-vision`, then network and any required GitHub authentication. Report missing official assets before attempting installation. |
-| `docker pull ghcr.io/antgroup/ai-vision/…` denied / `unauthorized` | Check image access. If authentication is needed, use `docker login ghcr.io -u <user>` with an authorized PAT with `read:packages` (<https://github.com/settings/tokens/new>). Handle network and disk errors separately. |
+| Image pull denied, unauthorized or rate limited | Check the exact image in the chosen registry and use that registry's login flow if needed. See [image access failures](reference/image-source.md#access-failures). |
 | `Can't connect to MySQL server on 127.0.0.1:2881` when reusing OB | `127.0.0.1` is the container itself; point `OB_HOST` at the host IP or the Docker bridge gateway. |
 | `bind: address already in use`, or a clash with another stack | Change the whole port set together with `--var` (see the isolated-stack variant). |
 | `--context requires --target kubernetes`, or a docker-only flag is rejected | Kubernetes accepts only the flags listed in its variant. |

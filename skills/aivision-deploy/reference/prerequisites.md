@@ -198,6 +198,12 @@ image pins against `images`, the bundled datastore against `databases`, and
 product service images are pinned under `ghcr.io/antgroup/ai-vision/`.
 Keep the verified manifest and vars in the private deployment directory.
 
+Select the runtime image source using [image source selection](image-source.md).
+Docker Hub is the default for a new installation. Its mirrors keep the same
+digests; apply the generated image overrides to the private deployment vars
+after verifying the original GHCR-based release files. Preserve the original
+manifest and database pins.
+
 For managed Docker/Compose use the chosen datastore asset and preserve its
 matching database selector and digest. For an external datastore, keep
 `OB_MANAGED: "false"` and the existing connection settings and database image
@@ -346,8 +352,9 @@ for reused-build identity and update-check behavior.
 
 ## Image access for Docker
 
-For published builds, set `AIV_BE_IMAGE` to the backend digest in the verified
-manifest, then check that exact image before asking for registry credentials:
+For published builds, verify all five digest references at the
+[selected image source](image-source.md#distributed-docker-compose-and-kubernetes).
+For a backend pull check, set `AIV_BE_IMAGE` to that source's pinned backend image:
 
 ```bash
 docker pull "$AIV_BE_IMAGE"
@@ -362,8 +369,9 @@ TLS error, missing manifest/tag, or lack of disk space needs its own fix; do not
 append `|| docker login` to the pull command. A successful pull verifies access
 to that image and tag, not every image used by the deployment.
 
-If access is required, the operator replaces `YOUR_GITHUB_USERNAME` with their
-GitHub username and runs:
+For a Docker Hub authentication failure or anonymous rate limit, the operator can
+run `docker login` with their own Docker ID and token. For restricted GHCR images,
+the operator replaces `YOUR_GITHUB_USERNAME` with their GitHub username and runs:
 
 ```bash
 docker login ghcr.io -u YOUR_GITHUB_USERNAME
@@ -385,9 +393,9 @@ machine alone does not configure cluster image access.
   `--var IMAGE_AUTH=anonymous` to the Kubernetes command. This skips the pull
   credential flow; other deployment credentials still depend on the environment.
 - For restricted images, use an existing `kubernetes.io/dockerconfigjson` Secret
-  in the deployment namespace with `--var IMAGE_PULL_SECRET=YOUR_SECRET_NAME`,
-  or follow the interactive GHCR username and PAT prompts. `YOUR_SECRET_NAME` is
-  a placeholder for an actual Secret, not a token.
+  in the deployment namespace with `--var IMAGE_PULL_SECRET=YOUR_SECRET_NAME`.
+  The Secret must contain credentials for the selected registry.
+  For GHCR, the interactive GHCR username and PAT prompts are also available.
 - Non-interactive credential provisioning uses the documented
   `AIV_GHCR_USERNAME` / `AIV_GHCR_TOKEN` environment variables or an existing pull
   Secret. Follow the operator's approved secret-management path; do not place a
