@@ -1,5 +1,10 @@
 # Upgrade and recover an existing installation
 
+Preserve the existing registry and namespace. After preparing the official
+release files, apply [the selected image source](image-source.md) to private
+vars and all image overrides passed to gauge and cast. Keep the original
+release manifest, database pins and lifecycle selectors.
+
 Use the existing CLI lifecycle; do not introduce another upgrade controller.
 This reference covers default Docker and optional Compose. Kubernetes keeps its
 [target-specific workflow](kubernetes.md).

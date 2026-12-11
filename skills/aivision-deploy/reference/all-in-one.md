@@ -14,16 +14,46 @@ of memory for the container, plus disk space for the image and growing data
 volume. The web port `5174` and OTLP/HTTP port `4318` bind to loopback. Choose
 unused ports if another service already uses either one.
 
+### Choose the source and run the bundled installer
+
+For a new installation use **Docker Hub by default**, or GHCR if the user
+chooses it. Follow [image source selection](image-source.md). Check that the
+selected registry has the exact version for the host before installation.
+The initial mirror targets **v0.7.1**; a registry check is still required.
+
+Set `installer` to this Skill's bundled `scripts/install-all-in-one.py`, then
+run on the supported Linux Docker host:
+
+```sh
+: "${installer:?Set the absolute path to this Skill's bundled installer}"
+python3 "$installer" --tag v0.7.1 --image-source dockerhub
+```
+
+Pass `--image-source dockerhub` to select the Skill's default. Use
+`--image-source ghcr` for the explicit alternative. The bundled installer
+checks the public Release metadata and the pulled image's config and platform.
+Release installers shipped before registry support require the archive path;
+do not pass new options to an older downloaded script. If the selected mirror
+is missing, report it and offer GHCR or the verified Release archive explicitly.
+
+For an online archive installation, use the same bundled installer with
+`--tag v0.7.1 --image-source archive`. It verifies the Release metadata, image
+and CLI against the official checksums. Archives prefer zstd when the server
+supports it. Set `--archive-format gzip` for gzip. The installer caches
+verified downloads separately from the data volume. Use
+[Install offline](#install-offline) for a local bundle. New installations
+default to a compatible stable Release. Daily and RC are explicit choices.
+
+After startup, help the user register or sign in and
+[open their first Trace](../SKILL.md#help-the-user-sign-in-and-get-started).
+
 ### Run the installer directly
 
-Check [AI Vision Releases](https://github.com/antgroup/ai-vision/releases) for
-a Daily prerelease tagged `vX.Y.Z-daily.YYYYMMDD[.N]` with All-in-One assets
-for your host. In an empty directory, set `release_tag` to the exact tag.
-Use `curl` and `sha256sum` to download and verify the official installer
-from that Release. Public downloads work without GitHub sign-in.
-If a compatible Daily is unavailable, use a trusted local bundle, a compatible
-[distributed release](../SKILL.md#choose-a-release-channel), or an existing
-instance.
+Use this archive download path when installing a historical Daily without the
+Skill. Choose an exact Daily tag that publishes All-in-One assets for the host.
+Download the installer and checksum list from that Release and verify the script
+before running it. For Docker Hub or GHCR use the
+[bundled installer](#choose-the-source-and-run-the-bundled-installer).
 
 ```sh
 : "${release_tag:?Set this to the exact All-in-One Daily tag}"
@@ -38,33 +68,9 @@ printf '%s\n' "$release_tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+-daily\.[0-9]{8
   python3 "$installer" --tag "$release_tag"
 ```
 
-Keep the verified installer and `release_tag` for retries and recreation.
-The installer checks Docker, the instance name and local ports before
-downloading. It checks the architecture manifest against the shared release
-manifest and verifies the image archive before loading it into Docker.
-The container uses embedded seekdb.
-
-When the installer reports healthy, open the reported Web URL and follow the
-[account registration and first-use handoff](../SKILL.md#help-the-user-sign-in-and-get-started).
-If the browser runs outside the Linux VM, [forward the ports](#access-ai-vision-from-a-vm).
-
-On Docker Server 23 or later, the installer prefers a verified `.tar.zst`
-archive when available. The `.tar.gz` archive also works with older servers.
-Set `--archive-format gzip` to request gzip explicitly. The online installer
-caches verified downloads under
-`${XDG_CACHE_HOME:-$HOME/.cache}/aivision/all-in-one` and reuses an exact image
-already loaded in Docker on `auto`. Cache files can be removed when no install
-is running. The named data volume is separate from this cache.
-
-### Install with a coding Agent
-
-Identify the published Daily with All-in-One assets for the Docker host.
-Show its exact tag, then use the [verified Release installer](#run-the-installer-directly)
-on that host. If the image download stalls, offer the user the
+If an archive download stalls, consider the
 [optional download proxy](#speed-up-a-slow-download). Use the
-[offline bundle workflow](#install-offline) when the user supplies local
-assets. After startup, help the user register or sign in
-and [open their first Trace](../SKILL.md#help-the-user-sign-in-and-get-started).
+[offline bundle workflow](#install-offline) for local assets.
 
 ### Speed up a slow download
 
@@ -103,7 +109,7 @@ If verification fails, discard the archive. When the archive passes, follow
 For a local or offline install, transfer the complete verified candidate or the
 matching [product Release](https://github.com/antgroup/ai-vision/releases)
 assets into a single directory. Use the installer bundled with this Skill or
-the verified release installer. Keep the original `SHA256SUMS`, the Daily's
+the verified release installer. Keep the original `SHA256SUMS`, the Release's
 shared `release-manifest.json`, and the files for your host listed below.
 
 | Docker host | Manifest | Choose one image archive | CLI |
@@ -146,7 +152,7 @@ ssh -N -o ExitOnForwardFailure=yes \
 
 After registering, run the installer with `--sample-trace` on the Linux
 Docker host if the release or offline bundle includes `sample-trace.py`.
-The Daily helper imports or reuses the platform's built-in synthetic example
+The published helper imports or reuses the platform's built-in synthetic example
 in your personal Space with zero model calls. You can also open it from
 **Help → Try an example** in the browser, or connect an Agent below.
 
@@ -177,10 +183,9 @@ The Docker host, browser and Agent can be different machines. For a different
 client OS, verify that the selected release supports it before generating
 an installation authorization.
 
-1. Install or reuse the matching Linux `aiv` on the Agent machine. For a public
-   Daily, copy the verified Release installer to that machine. For a local
-   bundle, use its verified installer or the script bundled with
-   `aivision-deploy`. Use the exact `release_tag` that installed the platform.
+1. Install or reuse the matching Linux `aiv` on the Agent machine. Copy
+   the bundled installer or the verified Release installer to that machine.
+   Use the exact `release_tag` that installed the platform.
    The installer selects the matching CLI for the Agent machine,
    verifies its SHA-256, architecture and version, and installs it to
    `~/.local/bin/aiv`.
@@ -196,7 +201,7 @@ an installation authorization.
    ```
 
    For an offline Agent machine, transfer the installer, `SHA256SUMS`,
-   the Daily's `release-manifest.json`, the manifest for the Agent architecture
+   the Release's `release-manifest.json`, the manifest for the Agent architecture
    and its matching CLI archive. Use
    `python3 "$installer" --from-dir "$PWD" --install-cli` from that directory.
    The CLI-only install requires no Docker. An older x86-64 bundle whose CLI
@@ -235,6 +240,10 @@ reattaches `aiv-all-in-one-data` at `/data` by default. This volume holds local
 accounts, configuration, Traces and diagnosis records. Keep it when replacing
 the container. Sign in again and read back a known Trace after recreation.
 
-Pin the recorded release tag for recreation. To try a different release
-alongside it, use a new `--name` and unused ports. Upgrades across releases
-and migration from a distributed deployment require separate validation.
+Pin the recorded release tag and image source for recreation. Reuse the
+original `--image-source` and Docker Hub namespace; for offline installations,
+keep `--from-dir`. Record the actual image digest after each successful pull.
+
+To try a different release alongside it, use a new `--name` and unused ports.
+Upgrades across releases and migration from a distributed deployment require
+separate validation.
