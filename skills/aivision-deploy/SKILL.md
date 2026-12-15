@@ -166,6 +166,26 @@ A failed managed-database stop blocks replacement and seekdb offline
 initialization on subsequent retries. Follow the [stop recovery instructions](reference/docker.md#verify-and-rerun)
 and preserve its volumes and ID-bound stop record until the failure is resolved.
 
+## Prepare Docker before the external database is available
+
+Choose Deferred DB only when the user explicitly wants to prepare a fresh
+distributed Docker product-image installation now and configure external
+OceanBase later. For ordinary deployments, continue with the datastore
+selection below. For Deferred DB, first run `aiv cast --help` and
+confirm that the installed CLI supports both `--defer-db` and `--configure-db`.
+If either flag is missing, use the selected build's supported installation path
+or install a compatible CLI before proceeding. A source PR alone does not
+establish availability in a published CLI.
+
+Follow the [Deferred database walkthrough](reference/docker.md#defer-external-oceanbase-configuration)
+for preparation, configuration and recovery. `DB_CONFIG_REQUIRED` confirms that
+preparation succeeded; database initialization and business availability are
+still pending. Keep the original namespace, workdir and blueprint throughout.
+This option covers fresh Docker product-image deployments with external
+OceanBase. Standalone Compose Deferred setup is outside its scope. The bundled
+OceanBase CE default and the datastore choices below continue to apply to
+ordinary deployments.
+
 ## Choose the Docker datastore — OceanBase CE by default
 
 For a **new Docker deployment**, make both bundled options visible:

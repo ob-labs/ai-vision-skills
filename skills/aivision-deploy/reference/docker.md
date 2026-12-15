@@ -119,6 +119,111 @@ OceanBase CE volumes cannot be reused for seekdb. The CLI rejects backend change
 within an existing namespace: use a new deployment and migrate data explicitly.
 Kubernetes uses OB Operator and does not support this selector.
 
+### Defer external OceanBase configuration
+
+Use this option for a **fresh distributed Docker product-image installation**
+when the host is ready before its external OceanBase MySQL tenant. Keep the
+bundled OceanBase CE command above for the default managed deployment. This
+workflow does not apply to an existing installation, seekdb, source blueprints or
+Standalone Docker Compose Deferred setup.
+
+Check the installed CLI before preparing anything:
+
+```bash
+aiv cast --help
+```
+
+Confirm that help includes **both** `--defer-db` and `--configure-db`. If either
+is absent, stop this workflow and use a compatible CLI and matching product
+images. Keep the selected version and image source fixed across retries.
+
+1. Prepare the private vars file using the verified product image pins and
+   [fixed history start](../SKILL.md#fix-the-history-start-before-the-first-docker-cast).
+   Choose the history bound for the future database's retained traces; a new
+   host does not prove the external database is empty. Keep non-connection
+   settings, including public addresses and ports, in this file. For Deferred
+   preparation, omit `OB_MANAGED`, `OB_HOST`, `OB_HOST_PORT`, `OB_USER`,
+   `OB_TENANT`, `OB_TENANT_PASSWORD` and independent DSN/URL overrides.
+   `OB_BACKEND=oceanbase` selects the database backend type. `OB_MANAGED`
+   selects whether the CLI manages the database. The product blueprint defaults
+   `OB_MANAGED` to `true`. Deferred preparation must retain this default. Do not
+   explicitly override it through environment variables or configuration files
+   during preparation. `--defer-db` still starts no database container. When loading the
+   saved Deferred installation, the CLI selects `OB_MANAGED=false` and retains
+   `OB_BACKEND=oceanbase` for the later external connection. Supply that
+   connection only when configuring below. From the durable deployment
+   directory, run:
+
+   ```bash
+   aiv cast --namespace aivision --workdir "$HOME/.aivision/forge" \
+     --vars-file ./aivision.vars.yaml --defer-db
+   aiv status --namespace aivision --workdir "$HOME/.aivision/forge"
+   ```
+
+   Expect `DB_CONFIG_REQUIRED`. Preparation has saved the installation identity
+   and settings and prepared the application images. The database is not yet
+   initialized, no business services are running, and business HTTP and OTLP
+   endpoints remain unavailable. Report preparation as complete and deployment
+   activation as pending.
+
+2. Once the tenant is ready, confirm that its host is reachable from Docker
+   containers, its compatibility mode is MySQL, and the account can create and
+   migrate the application databases. Have the user provide its password
+   privately through the execution environment or an owner-readable local file.
+   Keep passwords out of chat, command arguments and ordinary logs. The current
+   password interpolation supports passwords containing only letters, digits,
+   underscores and hyphens. This restriction applies to password characters.
+   Other connection parameters retain their own validation rules.
+   With `OB_PW` already supplied privately, run:
+
+   ```bash
+   aiv cast --namespace aivision --workdir "$HOME/.aivision/forge" \
+     --configure-db --ob-host db.example.internal --ob-port 2881 \
+     --ob-tenant aivision --ob-user root --ob-password-env OB_PW
+   aiv status --namespace aivision --workdir "$HOME/.aivision/forge"
+   ```
+
+   Replace the example host, tenant and account with the actual target. To use
+   a private password file instead, replace `--ob-password-env OB_PW` with
+   `--ob-password-file /absolute/private/oceanbase-password`; do not pass both.
+   Remove task-created temporary credentials after use.
+
+   Reuse the **same namespace, workdir, working directory and blueprint** on
+   every operation. If preparation used `--file`, repeat its original absolute
+   path on configuration, status and recovery commands. Deferred retries reuse
+   the saved installation settings: omit `--vars-file`, `--var`, `--reset-vars`
+   and new source-root overrides after the first preparation. Configuration
+   initializes the databases and integrations before starting normal services.
+
+3. If configuration fails, read `aiv status` and its sanitized initialization
+   diagnostic before retrying. Keep the recorded host, port and tenant when
+   correcting credentials or permissions. Only an initial failure that the CLI
+   conclusively identifies as occurring before writes permits a corrected
+   database target. An earlier pinned target, possible DDL, interruption or an
+   unknown probe result keeps the target fixed. Respect a target-change refusal;
+   do not remove state or switch namespaces to bypass it.
+
+   `DB_INITIALIZING` or `DB_INIT_FAILED` needs diagnosis and the original
+   configuration command when safe to retry. Partial DDL can require manual
+   schema inspection and repair. Preserve databases, data and migration
+   checkpoints; do not delete databases or skip migration errors.
+
+4. If status reports `DB_INITIALIZED` or `SERVICES_STARTING`, the database phase
+   has completed. Resume interrupted service startup with ordinary cast,
+   without database flags:
+
+   ```bash
+   aiv cast --namespace aivision --workdir "$HOME/.aivision/forge"
+   aiv status --namespace aivision --workdir "$HOME/.aivision/forge"
+   ```
+
+   Expect `READY` with healthy services. Then complete
+   [Docker verification](../SKILL.md#verify-docker--never-report-success-without-this),
+   including registration or login, a real non-sensitive Trace ingestion and
+   authenticated Trace readback. `READY` is a health snapshot; preparation
+   success or a Web HTTP 200 alone does not establish authenticated telemetry
+   acceptance.
+
 ### Reusing an existing OceanBase
 
 For a new config file, generate the override template and fill in the real
